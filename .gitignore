@@ -1,0 +1,31 @@
+# Python virtual environment
+.venv/
+venv/
+env/
+
+# Environment variables and secrets
+.env
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Generated raw images
+data/frames/*
+!data/frames/.gitkeep
+
+# Generated detection images
+results/detections/*
+!results/detections/.gitkeep
+!results/detections/image_detected.jpg
+
+# Generated analysis files
+results/people_count.csv
+results/people_count_over_time.png
+
+# Downloaded YOLO models
+*.pt
+
+# Operating system
+.DS_Store
+Thumbs.db

@@ -1,0 +1,3 @@
+process_name,number_of_samples,average_cpu_percent,maximum_cpu_percent,average_cpu_one_core_percent,maximum_cpu_one_core_percent,average_ram_mb,maximum_ram_mb,minimum_ram_mb,duration_seconds
+Capture,118,9.98,29.93,39.93,119.7,110.85,116.64,109.36,215.23
+YOLO Processing,135,0.99,6.78,3.96,27.1,386.14,389.7,377.51,217.64

@@ -1,0 +1,121 @@
+
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Capture Frames",
+            "type": "process",
+            "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+            "args": [
+                "-u",
+                "${workspaceFolder}\\scripts\\capture_frames.py"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}\\scripts"
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "dedicated"
+            }
+        },
+        {
+            "label": "Process Frames",
+            "type": "process",
+            "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+            "args": [
+                "-u",
+                "${workspaceFolder}\\scripts\\process_frames.py"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}\\scripts"
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "dedicated"
+            }
+        },
+        {
+            "label": "Plot Results",
+            "type": "process",
+            "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+            "args": [
+                "-u",
+                "${workspaceFolder}\\scripts\\plot_results.py"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}\\scripts"
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "dedicated"
+            }
+        },
+        {
+            "label": "Monitor Resources",
+            "type": "process",
+            "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+            "args": [
+                "-u",
+                "${workspaceFolder}\\scripts\\monitor_resources.py"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}\\scripts"
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "dedicated"
+            }
+        },
+        {
+            "label": "Analyze Resources",
+            "type": "process",
+            "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+            "args": [
+                "-u",
+                "${workspaceFolder}\\scripts\\analyze_resources.py"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}\\scripts"
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "dedicated"
+            }
+        },
+        {
+            "label": "Run SLS Pipeline",
+            "dependsOn": [
+                "Capture Frames",
+                "Process Frames"
+            ],
+            "dependsOrder": "parallel",
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "Run Monitoring & Analysis",
+            "dependsOn": [
+                "Monitor Resources",
+                "Analyze Resources"
+            ],
+            "dependsOrder": "parallel"
+        }
+    ]
+}
