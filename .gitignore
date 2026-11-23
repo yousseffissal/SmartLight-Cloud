@@ -17,6 +17,7 @@ data/frames/*
 # Generated detection images
 results/detections/*
 !results/detections/.gitkeep
+!results/detections/image_detected.jpg
 
 # Downloaded YOLO models
 *.pt
