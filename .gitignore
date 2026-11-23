@@ -19,10 +19,6 @@ results/detections/*
 !results/detections/.gitkeep
 !results/detections/image_detected.jpg
 
-# Generated analysis files
-results/people_count.csv
-results/people_count_over_time.png
-
 # Downloaded YOLO models
 *.pt
 
