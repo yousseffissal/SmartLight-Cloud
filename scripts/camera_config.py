@@ -19,8 +19,8 @@ VALID_SOURCES = {"youtube", "rtsp", "screen"}
 
 if SOURCE_TYPE not in VALID_SOURCES:
     raise ValueError(
-        f"Invalid SOURCE_TYPE: {SOURCE_TYPE}. "
-        f"Choose one of: {', '.join(sorted(VALID_SOURCES))}"
+        f"[ERROR] Invalid SOURCE_TYPE: {SOURCE_TYPE}. "
+        f"[ERROR] Choose one of: {', '.join(sorted(VALID_SOURCES))}"
     )
 
 # ==========================================
@@ -50,12 +50,5 @@ CAPTURE_INTERVAL = int(
     os.getenv("CAPTURE_INTERVAL", "10")
 )
 
-MAX_FRAMES = int(
-    os.getenv("MAX_FRAMES", "60")
-)
-
 if CAPTURE_INTERVAL <= 0:
-    raise ValueError("CAPTURE_INTERVAL must be positive.")
-
-if MAX_FRAMES <= 0:
-    raise ValueError("MAX_FRAMES must be positive.")
+    raise ValueError("[ERROR] CAPTURE_INTERVAL must be positive.")

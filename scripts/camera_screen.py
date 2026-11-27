@@ -1,9 +1,10 @@
-from pathlib import Path
-from datetime import datetime
+
 import time
+from datetime import datetime
 
 import cv2
 import numpy as np
+
 from mss import mss
 from pynput.mouse import Listener, Button
 
@@ -16,9 +17,9 @@ def select_screen_region():
 
     positions = []
 
-    print("\nSelect the screen capture area.")
-    print("Click the TOP-LEFT corner.")
-    print("Then click the BOTTOM-RIGHT corner.\n")
+    print("\n[INFO] Select the screen capture area.")
+    print("       Click the TOP-LEFT corner.")
+    print("       Then click the BOTTOM-RIGHT corner.\n")
 
     def on_click(x, y, button, pressed):
 
@@ -27,7 +28,7 @@ def select_screen_region():
             positions.append((x, y))
 
             print(
-                f"Point {len(positions)} selected: "
+                f"[INFO] Point {len(positions)} selected: "
                 f"x={x}, y={y}"
             )
 
@@ -39,7 +40,7 @@ def select_screen_region():
 
     if len(positions) != 2:
         raise RuntimeError(
-            "Two screen points were not selected."
+            "[ERROR] Two screen points were not selected."
         )
 
     x1, y1 = positions[0]
@@ -53,8 +54,8 @@ def select_screen_region():
 
     if width <= 0 or height <= 0:
         raise ValueError(
-            "Invalid screen region. "
-            "Select two different points."
+            "[ERROR] Invalid screen region. "
+            "[ERROR] Select two different points."
         )
 
     return {
@@ -70,44 +71,30 @@ def select_screen_region():
 # ==========================================
 
 def camera_screen(
-    frames_dir,
+    processor,
     capture_interval,
-    max_frames
 ):
-
-    frames_dir = Path(frames_dir)
-
-    frames_dir.mkdir(
-        parents=True,
-        exist_ok=True
-    )
 
     try:
 
         bounding_box = select_screen_region()
 
-        print("\nSelected screen region:")
-        print(bounding_box)
+        print(
+            f"\n[INFO] Screen resolution: "
+            f"{bounding_box['width']}x{bounding_box['height']}"
+        )
 
-        frame_count = 0
+        print(f"[INFO] Capture interval: {capture_interval} seconds")
+        print("[INFO] Screen capture started. Press Q to stop.\n")
 
         next_capture_time = time.monotonic()
 
         with mss() as sct:
 
-            print("\nScreen capture started.")
-            print(
-                f"Capturing every {capture_interval} seconds."
-            )
-            print(f"Maximum frames: {max_frames}")
-            print("Press Q to stop.\n")
+            while True:
 
-            while frame_count < max_frames:
-
-                # Capture selected screen region
                 screenshot = sct.grab(bounding_box)
 
-                # Convert MSS image to OpenCV BGR format
                 frame = cv2.cvtColor(
                     np.array(screenshot),
                     cv2.COLOR_BGRA2BGR
@@ -115,42 +102,19 @@ def camera_screen(
 
                 current_time = time.monotonic()
 
-                # Save one image every configured interval
                 if current_time >= next_capture_time:
 
-                    timestamp = datetime.now().strftime(
-                        "%Y-%m-%d_%H-%M-%S"
+                    capture_datetime = datetime.now()
+
+                    processor.process_frame(
+                        frame,
+                        capture_datetime
                     )
-
-                    filename = f"frame_{timestamp}.jpg"
-
-                    output_path = frames_dir / filename
-
-                    saved = cv2.imwrite(
-                        str(output_path),
-                        frame
-                    )
-
-                    if saved:
-
-                        frame_count += 1
-
-                        print(
-                            f"[{frame_count}/{max_frames}] "
-                            f"Saved: {filename}"
-                        )
-
-                    else:
-
-                        print(
-                            f"Failed to save: {filename}"
-                        )
 
                     next_capture_time = (
-                        current_time + capture_interval
+                        time.monotonic() + capture_interval
                     )
 
-                # Display captured screen region
                 cv2.imshow(
                     "SLS - MSS Screen Capture",
                     frame
@@ -158,22 +122,18 @@ def camera_screen(
 
                 if cv2.waitKey(1) & 0xFF == ord("q"):
 
-                    print("\nScreen capture stopped by user.")
-
+                    print("\n[INFO] Screen capture stopped by user.")
                     break
 
-        print(
-            f"\nTotal frames captured: {frame_count}"
-        )
-
-        print(f"Images saved in: {frames_dir}")
+                del frame
+                del screenshot
 
     except KeyboardInterrupt:
 
-        print("\nScreen capture interrupted.")
+        print("\n[INFO] Screen capture interrupted.")
 
     finally:
 
         cv2.destroyAllWindows()
 
-        print("Screen capture closed.")
+        print("[INFO] Screen capture closed.")

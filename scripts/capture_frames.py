@@ -1,4 +1,4 @@
-from pathlib import Path
+
 from datetime import datetime
 import time
 
@@ -7,25 +7,11 @@ import cv2
 from camera_config import (
     SOURCE_TYPE,
     CAPTURE_INTERVAL,
-    MAX_FRAMES
 )
 
 from camera_source import open_camera_stream
 from camera_screen import camera_screen
-
-
-# ==========================================
-# PROJECT PATHS
-# ==========================================
-
-PROJECT_DIR = Path(__file__).resolve().parents[1]
-
-FRAMES_DIR = PROJECT_DIR / "data" / "frames"
-
-FRAMES_DIR.mkdir(
-    parents=True,
-    exist_ok=True
-)
+from process_frames import FrameProcessor
 
 
 # ==========================================
@@ -33,113 +19,75 @@ FRAMES_DIR.mkdir(
 # YouTube / RTSP
 # ==========================================
 
-def capture_network_camera():
+def capture_network_camera(processor):
 
     cap = None
-    frame_count = 0
 
     try:
 
         cap = open_camera_stream()
 
-        print("Camera connected successfully!")
+        print("\n[INFO] Camera connected successfully.")
 
-        print(
-            f"\nCapturing one frame every "
-            f"{CAPTURE_INTERVAL} seconds."
-        )
+        ret, frame = cap.read()
 
-        print("Press Q to stop.\n")
+        if not ret:
+            print("[ERROR] Unable to read video frame.")
+            return
+
+        height, width = frame.shape[:2]
+
+        print(f"[INFO] Video resolution: {width}x{height}")
+        print("[INFO] Capture started. Press Q to stop.\n")
 
         next_capture_time = time.monotonic()
 
-        while frame_count < MAX_FRAMES:
-
-            ret, frame = cap.read()
-
-            if not ret:
-
-                print(
-                    "Unable to read frame. "
-                    "Stopping capture."
-                )
-
-                break
-
-            if frame_count == 0:
-
-                height, width = frame.shape[:2]
-
-                print(
-                    f"Video resolution: {width}x{height}\n"
-                )
+        while True:
 
             current_time = time.monotonic()
 
             if current_time >= next_capture_time:
 
-                timestamp = datetime.now().strftime(
-                    "%Y-%m-%d_%H-%M-%S"
+                capture_datetime = datetime.now()
+
+                processor.process_frame(
+                    frame,
+                    capture_datetime
                 )
-
-                filename = f"frame_{timestamp}.jpg"
-
-                output_path = FRAMES_DIR / filename
-
-                saved = cv2.imwrite(
-                    str(output_path),
-                    frame
-                )
-
-                if saved:
-
-                    frame_count += 1
-
-                    print(
-                        f"[{frame_count}/{MAX_FRAMES}] "
-                        f"Saved: {filename}"
-                    )
-
-                else:
-
-                    print(
-                        f"Failed to save: {filename}"
-                    )
 
                 next_capture_time = (
-                    current_time + CAPTURE_INTERVAL
+                    time.monotonic() + CAPTURE_INTERVAL
                 )
 
             cv2.imshow(
-                "SLS - Raw Camera Frames",
+                "SLS - Camera Stream",
                 frame
             )
 
             if cv2.waitKey(1) & 0xFF == ord("q"):
 
-                print("\nCapture stopped by user.")
-
+                print("\n[INFO] Capture stopped by user.")
                 break
 
-        print(
-            f"\nTotal frames captured: {frame_count}"
-        )
+            ret, frame = cap.read()
 
-        print(f"Images saved in: {FRAMES_DIR}")
+            if not ret:
+
+                print("\n[ERROR] Unable to read video frame.")
+                break
 
     except KeyboardInterrupt:
 
-        print("\nCapture interrupted by user.")
+        print("\n[INFO] Capture interrupted by user.")
 
     finally:
 
         if cap is not None:
-
             cap.release()
 
         cv2.destroyAllWindows()
 
-        print("Video connection closed.")
+        print("[INFO] Video connection closed.")
 
 
 # ==========================================
@@ -152,37 +100,41 @@ def main():
     print("       SMART LIGHTING SYSTEM")
     print("===================================")
 
-    print(f"Selected source: {SOURCE_TYPE}")
+    print(f"[INFO] Selected source : {SOURCE_TYPE.upper()}")
+    print(f"[INFO] Capture interval: {CAPTURE_INTERVAL} seconds")
 
-    print(f"Capture interval: {CAPTURE_INTERVAL}s")
-    print(f"Maximum frames: {MAX_FRAMES}")
+    processor = None
 
-    # --------------------------------------
-    # SOURCE 1: SCREEN (MSS)
-    # --------------------------------------
+    try:
 
-    if SOURCE_TYPE == "screen":
+        processor = FrameProcessor()
 
-        camera_screen(
-            frames_dir=FRAMES_DIR,
-            capture_interval=CAPTURE_INTERVAL,
-            max_frames=MAX_FRAMES
-        )
+        if SOURCE_TYPE == "screen":
 
-    # --------------------------------------
-    # SOURCE 2: YOUTUBE
-    # SOURCE 3: RTSP
-    # --------------------------------------
+            camera_screen(
+                processor=processor,
+                capture_interval=CAPTURE_INTERVAL,
+            )
 
-    elif SOURCE_TYPE in {"youtube", "rtsp"}:
+        elif SOURCE_TYPE in {"youtube", "rtsp"}:
 
-        capture_network_camera()
+            capture_network_camera(processor)
 
-    else:
+        else:
 
-        raise ValueError(
-            f"Unsupported source: {SOURCE_TYPE}"
-        )
+            raise ValueError(
+                f"[ERROR] Unsupported source: {SOURCE_TYPE}"
+            )
+
+    finally:
+
+        if processor is not None:
+            processor.close()
+
+        print("\n===================================")
+        print("       SESSION FINISHED")
+        print("===================================")
+        print("Results saved in: results/people_count.csv")
 
 
 # ==========================================

@@ -13,9 +13,9 @@ from camera_config import (
 def extract_youtube_stream_url():
 
     if not YOUTUBE_URL:
-        raise RuntimeError("YOUTUBE_URL is not configured.")
+        raise RuntimeError("[ERROR] YOUTUBE_URL is not configured.")
 
-    print("Extracting YouTube stream URL...")
+    print("[INFO] Extracting YouTube stream URL...")
 
     options = {
         "format": YOUTUBE_FORMAT,
@@ -40,10 +40,10 @@ def extract_youtube_stream_url():
 
     if not stream_url:
         raise RuntimeError(
-            "Could not extract YouTube stream URL."
+            "[ERROR] Could not extract YouTube stream URL."
         )
 
-    print("YouTube stream URL extracted successfully!")
+    print("[OK] YouTube stream URL extracted successfully!")
 
     return stream_url
 
@@ -56,11 +56,11 @@ def open_camera_stream():
 
     elif SOURCE_TYPE == "rtsp":
 
-        print("Selected source: IP Camera (RTSP)")
+        print("[INFO] Selected source: IP Camera (RTSP)")
 
         if not RTSP_URL:
             raise RuntimeError(
-                "SLS_RTSP_URL is not configured."
+                "[ERROR] SLS_RTSP_URL is not configured."
             )
 
         stream_url = RTSP_URL
@@ -68,10 +68,10 @@ def open_camera_stream():
     else:
 
         raise ValueError(
-            f"{SOURCE_TYPE} is not a network camera source."
+            f"[ERROR] {SOURCE_TYPE} is not a network camera source."
         )
 
-    print("Connecting to video stream...")
+    print("[INFO] Connecting to video stream...")
 
     cap = cv2.VideoCapture(
         stream_url,
@@ -83,9 +83,9 @@ def open_camera_stream():
         cap.release()
 
         raise RuntimeError(
-            f"Could not connect to {SOURCE_TYPE}."
+            f"[ERROR] Could not connect to {SOURCE_TYPE}."
         )
 
-    print("Video stream connected successfully!")
+    print("[OK] Video stream connected successfully!")
 
     return cap
