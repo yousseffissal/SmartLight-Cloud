@@ -2,7 +2,7 @@ import time
 import cv2
 import yt_dlp
 
-YOUTUBE_URL = "https://www.youtube.com/watch?v=6dp-bvQ7RWo"
+YOUTUBE_URL = "https://www.youtube.com/live/DjdUEyjx8GM?si=nuVJeL6HdRThrNgW"
 
 print("Extracting live stream URL...")
 
