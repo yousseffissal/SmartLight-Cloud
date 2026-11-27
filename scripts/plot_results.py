@@ -1,3 +1,4 @@
+
 from pathlib import Path
 
 import pandas as pd
@@ -32,11 +33,20 @@ def main():
         print("No data available.")
         return
 
-    # Remove duplicate records for the same image
-    df = df.drop_duplicates(
-        subset="image_name",
-        keep="first"
-    ).copy()
+    # Check required columns
+    required_columns = [
+        "capture_datetime",
+        "people_count"
+    ]
+
+    missing_columns = [
+        column for column in required_columns
+        if column not in df.columns
+    ]
+
+    if missing_columns:
+        print(f"Missing CSV columns: {missing_columns}")
+        return
 
     # Convert timestamps
     df["capture_datetime"] = pd.to_datetime(
@@ -44,17 +54,23 @@ def main():
         errors="coerce"
     )
 
+    # Convert people count to numeric
+    df["people_count"] = pd.to_numeric(
+        df["people_count"],
+        errors="coerce"
+    )
+
     # Remove invalid records
     df = df.dropna(
         subset=["capture_datetime", "people_count"]
-    )
-
-    # Sort chronologically
-    df = df.sort_values("capture_datetime")
+    ).copy()
 
     if df.empty:
         print("No valid data available.")
         return
+
+    # Sort chronologically
+    df = df.sort_values("capture_datetime")
 
     # ======================================
     # RAW DATA INFORMATION
@@ -151,7 +167,7 @@ def main():
     # ======================================
 
     information = (
-        f"Unique processed images: {total_images}\n"
+        f"Processed images: {total_images}\n"
         f"Time range: {start_date:%Y-%m-%d %H:%M:%S} "
         f"to {end_date:%Y-%m-%d %H:%M:%S}\n"
         f"Average people/image: {average_people:.2f}\n"
@@ -178,8 +194,13 @@ def main():
     )
 
     # ======================================
-    # SAVE AND REPLACE OLD GRAPH
+    # SAVE GRAPH
     # ======================================
+
+    OUTPUT_PATH.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
 
     fig.savefig(
         OUTPUT_PATH,
@@ -187,11 +208,15 @@ def main():
         bbox_inches="tight"
     )
 
+    # ======================================
+    # TERMINAL SUMMARY
+    # ======================================
+
     print("\n========== VISUALIZATION SUMMARY ==========")
-    print(f"Unique processed images: {total_images}")
+    print(f"Processed images: {total_images}")
     print(f"Aggregated time intervals: {len(minute_data)}")
-    print(f"Start date: {start_date}")
-    print(f"End date: {end_date}")
+    print(f"Start date: {start_date:%Y-%m-%d %H:%M:%S}")
+    print(f"End date: {end_date:%Y-%m-%d %H:%M:%S}")
     print(f"Average people/image: {average_people:.2f}")
     print(f"Maximum people detected: {int(max_people)}")
     print(f"Minimum people detected: {int(min_people)}")
@@ -201,6 +226,10 @@ def main():
     plt.show()
     plt.close(fig)
 
+
+# ==========================================
+# ENTRY POINT
+# ==========================================
 
 if __name__ == "__main__":
     main()
