@@ -3,7 +3,7 @@
     "version": "2.0.0",
     "tasks": [
         {
-            "label": "Capture Frames",
+            "label": "Capture & Process Frames",
             "type": "process",
             "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
             "args": [
@@ -19,25 +19,10 @@
                 "reveal": "always",
                 "focus": false,
                 "panel": "dedicated"
-            }
-        },
-        {
-            "label": "Process Frames",
-            "type": "process",
-            "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
-            "args": [
-                "-u",
-                "${workspaceFolder}\\scripts\\process_frames.py"
-            ],
-            "options": {
-                "cwd": "${workspaceFolder}\\scripts"
             },
-            "problemMatcher": [],
-            "presentation": {
-                "echo": true,
-                "reveal": "always",
-                "focus": false,
-                "panel": "dedicated"
+            "group": {
+                "kind": "build",
+                "isDefault": true
             }
         },
         {
@@ -95,18 +80,6 @@
                 "reveal": "always",
                 "focus": false,
                 "panel": "dedicated"
-            }
-        },
-        {
-            "label": "Run SLS Pipeline",
-            "dependsOn": [
-                "Capture Frames",
-                "Process Frames"
-            ],
-            "dependsOrder": "parallel",
-            "group": {
-                "kind": "build",
-                "isDefault": true
             }
         },
         {
