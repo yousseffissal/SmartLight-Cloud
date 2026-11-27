@@ -349,7 +349,7 @@ class ResourceAnalysis:
 
         tk.Label(
             header,
-            text="Statistical analysis of local SLS resource consumption",
+            text="Statistical analysis of SLS Pipeline resource consumption",
             bg=BG, fg=MUTED, font=(FONT, 10)
         ).pack(anchor="w", pady=(4, 0))
 
@@ -472,7 +472,7 @@ class ResourceAnalysis:
         chart_panel.pack(fill="both", expand=True, padx=25, pady=(8, 20))
 
         tk.Label(
-            chart_panel, text="Resource Consumption Comparison",
+            chart_panel, text="Average Resource Consumption",
             bg=PANEL, fg=TEXT, font=(FONT, 12, "bold")
         ).pack(anchor="w", padx=5, pady=(0, 8))
 

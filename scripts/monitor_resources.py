@@ -84,19 +84,16 @@ def identify_process(process):
     try:
 
         command_line = process.info.get("cmdline") or []
-        script_name = None
 
         for argument in command_line:
 
             name = Path(argument).name.lower()
 
             if name == "capture_frames.py":
-                script_name = "Capture"
+                script_name = "SLS Pipeline"
+                break
 
-            elif name == "process_frames.py":
-                script_name = "YOLO Processing"
-
-        if script_name is None:
+        else:
             return None
 
         memory_mb = process.memory_info().rss / (1024 ** 2)
@@ -211,8 +208,7 @@ class ResourceMonitor:
         self.system_ram = 0
 
         self.history = {
-            "Capture": {"cpu": [], "ram": []},
-            "YOLO Processing": {"cpu": [], "ram": []}
+            "SLS Pipeline": {"cpu": [], "ram": []}
         }
 
         initialize_csv()
@@ -312,7 +308,7 @@ class ResourceMonitor:
         ).pack(anchor="w", pady=(4, 0))
 
         tk.Label(
-            header, text="Real-time CPU and memory usage of SLS processes",
+            header, text="Real-time CPU and memory usage of the SLS pipeline",
             bg=BG, fg=MUTED, font=(FONT, 10)
         ).pack(anchor="w", pady=(4, 0))
 
@@ -390,7 +386,7 @@ class ResourceMonitor:
         )
 
     # ======================================
-    # PROCESS CARDS
+    # SLS PIPELINE CARD
     # ======================================
 
     def build_process_cards(self):
@@ -398,11 +394,8 @@ class ResourceMonitor:
         processes = tk.Frame(self.content, bg=BG)
         processes.pack(fill="x", padx=25, pady=8)
 
-        self.capture_cpu = self.create_card(
-            processes, "CAPTURE", "Waiting...", BLUE
-        )
-        self.yolo_cpu = self.create_card(
-            processes, "YOLO PROCESSING", "Waiting...", ORANGE
+        self.pipeline_cpu = self.create_card(
+            processes, "SLS PIPELINE", "Waiting...", BLUE
         )
 
     # ======================================
@@ -548,8 +541,7 @@ class ResourceMonitor:
         self.samples_value.config(text=str(self.sample_count))
 
         for name, label in [
-            ("Capture", self.capture_cpu),
-            ("YOLO Processing", self.yolo_cpu)
+            ("SLS Pipeline", self.pipeline_cpu)
         ]:
 
             values = self.history[name]
@@ -575,7 +567,7 @@ class ResourceMonitor:
 
     def draw_charts(self):
 
-        colors = {"Capture": BLUE, "YOLO Processing": ORANGE}
+        colors = {"SLS Pipeline": BLUE}
 
         cpu_series = [
             (name, colors[name], self.history[name]["cpu"])
