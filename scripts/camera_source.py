@@ -1,7 +1,7 @@
 import cv2
 import yt_dlp
 
-from camera_config import (
+from config.camera_config import (
     SOURCE_TYPE,
     YOUTUBE_URL,
     YOUTUBE_FORMAT,
