@@ -1,10 +1,9 @@
-
 from datetime import datetime
 import time
 
 import cv2
 
-from camera_config import (
+from config.camera_config import (
     SOURCE_TYPE,
     CAPTURE_INTERVAL,
 )
