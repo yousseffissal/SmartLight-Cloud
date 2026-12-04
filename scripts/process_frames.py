@@ -1,10 +1,8 @@
-
 from pathlib import Path
 from datetime import datetime
-from time import perf_counter
 import csv
 
-from ultralytics import YOLO
+from client import SLSClient
 
 
 # ==========================================
@@ -15,16 +13,12 @@ PROJECT_DIR = Path(__file__).resolve().parents[1]
 
 CSV_PATH = PROJECT_DIR / "results" / "people_count.csv"
 
-MODEL_NAME = "yolov8n.pt"
-CONFIDENCE = 0.5
-PERSON_CLASS = 0
-
-
 FIELDNAMES = [
     "image_name",
     "capture_datetime",
     "people_count",
-    "processing_time_seconds"
+    "processing_time_seconds",
+    "round_trip_time_seconds"
 ]
 
 
@@ -41,16 +35,80 @@ class FrameProcessor:
             exist_ok=True
         )
 
-        print("\n[INFO] Loading YOLO model...")
+        print("\n[INFO] Connecting to SLS server...")
 
-        self.model = YOLO(MODEL_NAME)
+        self.client = SLSClient()
 
-        print("[OK] YOLOv8 model loaded successfully.")
+        try:
+            self.client.connect()
+        except Exception:
+            self.client.close()
+            raise
+
+        self.csv_file = None
+        self.writer = None
+
+        try:
+            self.initialize_csv()
+
+        except Exception:
+            self.client.close()
+            raise
+
+    # ======================================
+    # CSV INITIALIZATION
+    # ======================================
+
+    def initialize_csv(self):
 
         file_exists = (
             CSV_PATH.exists()
             and CSV_PATH.stat().st_size > 0
         )
+
+        if file_exists:
+
+            with open(
+                CSV_PATH,
+                "r",
+                newline="",
+                encoding="utf-8"
+            ) as file:
+
+                reader = csv.DictReader(file)
+
+                old_fields = reader.fieldnames or []
+                old_rows = list(reader)
+
+            if old_fields != FIELDNAMES:
+
+                if not set(old_fields).issubset(set(FIELDNAMES)):
+                    raise ValueError(
+                        "Existing CSV contains unexpected columns."
+                    )
+
+                print("[INFO] Updating existing CSV structure...")
+
+                with open(
+                    CSV_PATH,
+                    "w",
+                    newline="",
+                    encoding="utf-8"
+                ) as file:
+
+                    writer = csv.DictWriter(
+                        file,
+                        fieldnames=FIELDNAMES
+                    )
+
+                    writer.writeheader()
+
+                    for row in old_rows:
+
+                        writer.writerow({
+                            field: row.get(field, "")
+                            for field in FIELDNAMES
+                        })
 
         self.csv_file = open(
             CSV_PATH,
@@ -80,53 +138,48 @@ class FrameProcessor:
         if capture_datetime is None:
             capture_datetime = datetime.now()
 
-        start_time = perf_counter()
-
-        results = self.model.predict(
-            source=frame,
-            conf=CONFIDENCE,
-            classes=[PERSON_CLASS],
-            save=False,
-            show=False,
-            verbose=False
-        )
-
-        processing_time = (
-            perf_counter() - start_time
-        )
-
-        people_count = len(results[0].boxes)
-
         image_name = (
-            f"frame_{capture_datetime.strftime('%Y-%m-%d_%H-%M-%S')}"
+            f"frame_{capture_datetime.strftime('%Y-%m-%d_%H-%M-%S-%f')}"
         )
 
         full_datetime = capture_datetime.strftime(
             "%Y-%m-%d %H:%M:%S"
         )
 
+        # Send frame to the server and receive YOLO results
+        result = self.client.process_frame(
+            frame=frame,
+            image_name=image_name,
+            capture_datetime=full_datetime
+        )
+
+        # Save numerical results only
         self.writer.writerow({
-            "image_name": image_name,
-            "capture_datetime": full_datetime,
-            "people_count": people_count,
+            "image_name": result["image_name"],
+            "capture_datetime": result["capture_datetime"],
+            "people_count": result["people_count"],
             "processing_time_seconds": round(
-                processing_time,
+                result["processing_time_seconds"],
+                3
+            ),
+            "round_trip_time_seconds": round(
+                result["round_trip_time_seconds"],
                 3
             )
         })
 
         self.csv_file.flush()
 
+        # Display one line for each processed frame
         print(
             f"[RESULT] {full_datetime} | "
-            f"People: {people_count} | "
-            f"Processing time: {processing_time:.3f}s",
+            f"People: {result['people_count']} | "
+            f"YOLO: {result['processing_time_seconds']:.3f}s | "
+            f"Round trip: {result['round_trip_time_seconds']:.3f}s",
             flush=True
         )
 
-        del results
-
-        return people_count, processing_time
+        return result["people_count"], result["processing_time_seconds"]
 
     # ======================================
     # CLOSE PROCESSOR
@@ -134,5 +187,8 @@ class FrameProcessor:
 
     def close(self):
 
-        if not self.csv_file.closed:
+        if self.csv_file is not None and not self.csv_file.closed:
             self.csv_file.close()
+
+        if self.client is not None:
+            self.client.close()
