@@ -1,9 +1,27 @@
-
 {
     "version": "2.0.0",
     "tasks": [
         {
-            "label": "Capture & Process Frames",
+            "label": "Start SLS Server",
+            "type": "process",
+            "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+            "args": [
+                "-u",
+                "${workspaceFolder}\\scripts\\server.py"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}\\scripts"
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "dedicated"
+            }
+        },
+        {
+            "label": "Start SLS Client",
             "type": "process",
             "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
             "args": [
@@ -81,14 +99,6 @@
                 "focus": false,
                 "panel": "dedicated"
             }
-        },
-        {
-            "label": "Run Monitoring & Analysis",
-            "dependsOn": [
-                "Monitor Resources",
-                "Analyze Resources"
-            ],
-            "dependsOrder": "parallel"
         }
     ]
 }
