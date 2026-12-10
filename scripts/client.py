@@ -1,14 +1,21 @@
+
 import socket
 import struct
 import json
 import time
+import threading
+import csv
 
 from pathlib import Path
 from datetime import datetime
 
 import cv2
 
-from config.network_config import SERVER_HOST, SERVER_PORT
+from config.network_config import (
+    SERVER_HOST,
+    SERVER_PORT,
+    MONITOR_PORT
+)
 
 
 # ==========================================
@@ -19,6 +26,28 @@ MAX_HEADER_SIZE = 64 * 1024
 MAX_IMAGE_SIZE = 10 * 1024 * 1024
 
 JPEG_QUALITY = 90
+
+MONITOR_CSV_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "results"
+    / "resource_usage.csv"
+)
+
+MONITOR_CSV_FIELDS = [
+    "timestamp",
+    "process_name",
+    "pid",
+    "process_cpu_percent",
+    "process_ram_mb",
+    "system_cpu_percent",
+    "system_ram_mb",
+    "system_ram_percent",
+    "network_received_mb",
+    "network_sent_mb",
+    "download_speed_mbps",
+    "upload_speed_mbps",
+    "elapsed_seconds"
+]
 
 
 # ==========================================
@@ -70,13 +99,27 @@ class SLSClient:
 
         self.host = host
         self.port = port
+
+        # Image processing connection.
         self.connection = None
 
+        # Resource monitoring connection.
+        self.monitor_connection = None
+
+        self.monitor_thread = None
+        self.monitor_stop_event = threading.Event()
+
+        self.monitor_csv_lock = threading.Lock()
+
+    # ======================================
+    # IMAGE SERVER CONNECTION
+    # ======================================
+
     def connect(self):
-        """Connect to the SLS server."""
+        """Connect to the image processing server."""
 
         print(
-            f"[CONNECTING] Server: "
+            f"[CONNECTING] Image server: "
             f"{self.host}:{self.port}"
         )
 
@@ -85,10 +128,146 @@ class SLSClient:
             timeout=15
         )
 
-        # Allow sufficient time for YOLO processing
+        # Allow sufficient time for YOLO processing.
         self.connection.settimeout(120)
 
-        print("[CONNECTED] Successfully connected to server.")
+        print("[CONNECTED] Image server connection established.")
+
+        try:
+
+            self.connect_monitor()
+
+        except Exception:
+
+            self.connection.close()
+            self.connection = None
+
+            raise
+
+    # ======================================
+    # MONITOR SERVER CONNECTION
+    # ======================================
+
+    def connect_monitor(self):
+        """Connect to the cloud resource monitoring server."""
+
+        self.monitor_connection = socket.create_connection(
+            (self.host, MONITOR_PORT),
+            timeout=15
+        )
+
+        # The monitor sends data periodically.
+        self.monitor_connection.settimeout(2)
+
+        # Start the background receiver.
+        self.monitor_stop_event.clear()
+
+        self.monitor_thread = threading.Thread(
+            target=self.receive_monitor_data,
+            daemon=True,
+            name="SLS-Monitor-Receiver"
+        )
+
+        self.monitor_thread.start()
+
+    # ======================================
+    # SAVE RESOURCE MEASUREMENTS
+    # ======================================
+
+    def save_monitor_data(self, measurement):
+        """Append one cloud resource measurement to CSV."""
+
+        MONITOR_CSV_PATH.parent.mkdir(
+            parents=True,
+            exist_ok=True
+        )
+
+        with self.monitor_csv_lock:
+
+            file_exists = (
+                MONITOR_CSV_PATH.exists()
+                and MONITOR_CSV_PATH.stat().st_size > 0
+            )
+
+            with open(
+                MONITOR_CSV_PATH,
+                mode="a",
+                newline="",
+                encoding="utf-8"
+            ) as csv_file:
+
+                writer = csv.DictWriter(
+                    csv_file,
+                    fieldnames=MONITOR_CSV_FIELDS,
+                    extrasaction="ignore"
+                )
+
+                if not file_exists:
+                    writer.writeheader()
+
+                writer.writerow(measurement)
+
+    # ======================================
+    # RECEIVE RESOURCE MEASUREMENTS
+    # ======================================
+
+    def receive_monitor_data(self):
+        """Receive and save monitoring data silently."""
+
+        buffer = b""
+
+        try:
+
+            while not self.monitor_stop_event.is_set():
+
+                try:
+
+                    data = self.monitor_connection.recv(4096)
+
+                except socket.timeout:
+
+                    continue
+
+                if not data:
+                    raise ConnectionError(
+                        "Monitor server disconnected."
+                    )
+
+                buffer += data
+
+                # Each measurement ends with a newline.
+                while b"\n" in buffer:
+
+                    line, buffer = buffer.split(b"\n", 1)
+
+                    if not line.strip():
+                        continue
+
+                    try:
+
+                        measurement = json.loads(
+                            line.decode("utf-8")
+                        )
+
+                        if not isinstance(measurement, dict):
+                            continue
+
+                        # Save measurements without terminal output.
+                        self.save_monitor_data(measurement)
+
+                    except (json.JSONDecodeError, ValueError):
+                        continue
+
+                    except OSError:
+                        continue
+
+        except (ConnectionError, OSError):
+
+            pass
+
+    # ======================================
+    # PROCESS FRAME
+    # ======================================
 
     def process_frame(self, frame, image_name, capture_datetime):
         """Encode, send, and receive the result of one frame."""
@@ -96,7 +275,7 @@ class SLSClient:
         if self.connection is None:
             raise ConnectionError("Client is not connected.")
 
-        # Encode image in memory as JPEG
+        # Encode image in memory as JPEG.
         success, encoded_image = cv2.imencode(
             ".jpg",
             frame,
@@ -114,7 +293,7 @@ class SLSClient:
         if not image_bytes or len(image_bytes) > MAX_IMAGE_SIZE:
             raise ValueError("Invalid or oversized image.")
 
-        # Prepare metadata
+        # Prepare metadata.
         metadata = {
             "image_name": image_name,
             "capture_datetime": capture_datetime,
@@ -126,26 +305,26 @@ class SLSClient:
         if len(metadata_bytes) > MAX_HEADER_SIZE:
             raise ValueError("Metadata is too large.")
 
-        # Measure network round-trip time
+        # Measure network round-trip time.
         start_time = time.perf_counter()
 
-        # Send metadata length
+        # Send metadata length.
         self.connection.sendall(
             struct.pack("!I", len(metadata_bytes))
         )
 
-        # Send metadata
+        # Send metadata.
         self.connection.sendall(metadata_bytes)
 
-        # Send JPEG bytes
+        # Send JPEG bytes.
         self.connection.sendall(image_bytes)
 
-        # Receive server response
+        # Receive server response.
         response = receive_response(self.connection)
 
         round_trip_time = time.perf_counter() - start_time
 
-        # Validate response
+        # Validate response.
         if response.get("image_name") != image_name:
             raise ValueError(
                 "Response image name does not match."
@@ -154,17 +333,25 @@ class SLSClient:
         people_count = response.get("people_count")
         processing_time = response.get("processing_time_seconds")
 
-        if not isinstance(people_count, int) or people_count < 0:
+        if (
+            not isinstance(people_count, int)
+            or isinstance(people_count, bool)
+            or people_count < 0
+        ):
             raise ValueError(
                 "Invalid people count in response."
             )
 
-        if not isinstance(processing_time, (int, float)):
+        if (
+            not isinstance(processing_time, (int, float))
+            or isinstance(processing_time, bool)
+            or processing_time < 0
+        ):
             raise ValueError(
                 "Invalid processing time in response."
             )
 
-        # Return all numerical results
+        # Return all numerical results.
         return {
             "image_name": image_name,
             "capture_datetime": capture_datetime,
@@ -173,15 +360,44 @@ class SLSClient:
             "round_trip_time_seconds": round_trip_time
         }
 
-    def close(self):
-        """Close the connection safely."""
+    # ======================================
+    # CLOSE CONNECTIONS
+    # ======================================
 
+    def close(self):
+        """Close all connections and stop monitoring."""
+
+        self.monitor_stop_event.set()
+
+        # Close monitoring connection.
+        if self.monitor_connection is not None:
+
+            try:
+                self.monitor_connection.shutdown(
+                    socket.SHUT_RDWR
+                )
+
+            except OSError:
+                pass
+
+            self.monitor_connection.close()
+            self.monitor_connection = None
+
+        # Wait for monitoring thread.
+        if self.monitor_thread is not None:
+
+            self.monitor_thread.join(timeout=3)
+            self.monitor_thread = None
+
+        # Close image connection.
         if self.connection is not None:
 
             self.connection.close()
             self.connection = None
 
-            print("[DISCONNECTED] Client connection closed.")
+            print("[DISCONNECTED] Image server connection closed.")
+
+        print("[DISCONNECTED] Client connections closed.")
 
 
 # ==========================================
@@ -197,8 +413,8 @@ def main():
 
     client = SLSClient()
 
-    # Existing sample image used only for testing
-    project_dir = Path(__file__).resolve().parent.parent
+    # Existing sample image used only for testing.
+    project_dir = Path(__file__).resolve().parents[1]
 
     test_image_path = (
         project_dir / "material" / "image.png"
@@ -217,7 +433,7 @@ def main():
         if frame is None:
             raise ValueError("Could not read the test image.")
 
-        capture_datetime = datetime.now().isoformat(
+        capture_datetime = datetime.now().astimezone().isoformat(
             timespec="seconds"
         )
 

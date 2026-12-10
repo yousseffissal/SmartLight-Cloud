@@ -1,14 +1,23 @@
+
 import socket
 import struct
 import json
 import time
+import threading
+
 from pathlib import Path
 
 import cv2
 import numpy as np
 from ultralytics import YOLO
 
-from config.network_config import SERVER_HOST, SERVER_PORT
+from config.network_config import (
+    SERVER_BIND_HOST,
+    SERVER_PORT,
+    MONITOR_PORT
+)
+
+from monitor_resources import ResourceMonitor
 
 
 # ==========================================
@@ -19,6 +28,8 @@ MAX_HEADER_SIZE = 64 * 1024
 MAX_IMAGE_SIZE = 10 * 1024 * 1024
 
 MODEL_PATH = Path(__file__).resolve().parent / "yolov8n.pt"
+
+stop_event = threading.Event()
 
 
 # ==========================================
@@ -106,21 +117,22 @@ def process_image(image_bytes, model):
 
 
 # ==========================================
-# CLIENT HANDLING
+# IMAGE CLIENT HANDLING
 # ==========================================
 
-def handle_client(connection, address, model):
+def handle_client(connection, address, model, model_lock):
 
-    print(
-        f"[CONNECTED] Client: {address[0]}:{address[1]}"
-    )
+    client_address = f"{address[0]}:{address[1]}"
 
     try:
 
-        while True:
+        while not stop_event.is_set():
 
-            # Receive image metadata
+            # Receive image metadata.
             metadata = receive_message(connection)
+
+            if not isinstance(metadata, dict):
+                raise ValueError("Invalid metadata format.")
 
             image_name = metadata.get("image_name")
             image_size = metadata.get("image_size")
@@ -130,23 +142,26 @@ def handle_client(connection, address, model):
 
             if (
                 not isinstance(image_size, int)
+                or isinstance(image_size, bool)
                 or not 0 < image_size <= MAX_IMAGE_SIZE
             ):
                 raise ValueError("Invalid image size.")
 
-            # Receive image bytes
+            # Receive image bytes.
             image_bytes = recv_exact(
                 connection,
                 image_size
             )
 
-            # Run YOLO
-            people_count, processing_time = process_image(
-                image_bytes,
-                model
-            )
+            # Run YOLO.
+            with model_lock:
 
-            # Prepare response
+                people_count, processing_time = process_image(
+                    image_bytes,
+                    model
+                )
+
+            # Prepare response.
             response = {
                 "image_name": image_name,
                 "people_count": people_count,
@@ -158,27 +173,147 @@ def handle_client(connection, address, model):
 
             send_response(connection, response)
 
+            # Display image processing result.
             print(
-                f"[PROCESSED] {image_name} | "
+                f"[RESULT] {image_name} | "
                 f"People: {people_count} | "
-                f"YOLO: {processing_time:.3f}s"
+                f"YOLO: {processing_time:.3f}s",
+                flush=True
             )
 
     except (ConnectionError, ConnectionResetError):
 
-        print("[DISCONNECTED] Client connection closed.")
+        pass
 
     except (ValueError, json.JSONDecodeError) as error:
 
-        print(f"[ERROR] Invalid request: {error}")
+        print(
+            f"[IMAGE ERROR] {client_address} | {error}",
+            flush=True
+        )
 
     except OSError as error:
 
-        print(f"[NETWORK ERROR] {error}")
+        if not stop_event.is_set():
+
+            print(
+                f"[IMAGE NETWORK ERROR] {client_address} | {error}",
+                flush=True
+            )
+
+    except Exception as error:
+
+        print(
+            f"[IMAGE PROCESSING ERROR] {client_address} | {error}",
+            flush=True
+        )
 
     finally:
 
+        try:
+            connection.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
         connection.close()
+
+        if not stop_event.is_set():
+
+            print(
+                f"[CLIENT DISCONNECTED] {client_address}",
+                flush=True
+            )
+
+            print(
+                "[STATUS] Waiting for the next client...",
+                flush=True
+            )
+
+
+# ==========================================
+# MONITOR CLIENT HANDLING
+# ==========================================
+
+def handle_monitor_client(connection, address):
+    """
+    Run resource monitoring in the background.
+    No periodic monitoring messages are printed.
+    """
+
+    monitor = ResourceMonitor(connection, interval=3.0)
+
+    try:
+
+        monitor.start()
+
+        if monitor.thread is not None:
+            monitor.thread.join()
+
+    except Exception:
+
+        pass
+
+    finally:
+
+        monitor.stop()
+        connection.close()
+
+
+# ==========================================
+# MONITOR SERVER
+# ==========================================
+
+def monitor_server(monitor_socket):
+
+    while not stop_event.is_set():
+
+        try:
+
+            connection, address = monitor_socket.accept()
+
+            if stop_event.is_set():
+                connection.close()
+                break
+
+            monitor_thread = threading.Thread(
+                target=handle_monitor_client,
+                args=(connection, address),
+                daemon=True,
+                name="SLS-Monitor-Connection"
+            )
+
+            monitor_thread.start()
+
+        except OSError:
+
+            if not stop_event.is_set():
+                print("[SERVER ERROR] Monitoring socket error.")
+
+            break
+
+
+# ==========================================
+# SOCKET CREATION
+# ==========================================
+
+def create_server_socket(port):
+
+    server = socket.socket(
+        socket.AF_INET,
+        socket.SOCK_STREAM
+    )
+
+    server.setsockopt(
+        socket.SOL_SOCKET,
+        socket.SO_REUSEADDR,
+        1
+    )
+
+    server.bind((SERVER_BIND_HOST, port))
+
+    server.listen(5)
+
+    return server
 
 
 # ==========================================
@@ -192,50 +327,92 @@ def main():
     print("              CLOUD SERVER")
     print("=" * 55)
 
-    # Load YOLO once when the server starts
+    image_server = None
+    monitor_listener = None
+
+    # ======================================
+    # LOAD YOLO MODEL
+    # ======================================
+
     print("[STARTUP] Loading YOLO model...")
 
     model = YOLO(str(MODEL_PATH))
 
     print("[READY] YOLO model loaded successfully.")
 
-    # Create TCP server
-    server = socket.socket(
-        socket.AF_INET,
-        socket.SOCK_STREAM
-    )
-
-    server.setsockopt(
-        socket.SOL_SOCKET,
-        socket.SO_REUSEADDR,
-        1
-    )
+    model_lock = threading.Lock()
 
     try:
 
-        server.bind((SERVER_HOST, SERVER_PORT))
-        server.listen(5)
+        # ==================================
+        # START IMAGE SERVER
+        # ==================================
+
+        image_server = create_server_socket(SERVER_PORT)
 
         print(
-            f"[LISTENING] Address: "
-            f"{SERVER_HOST}:{SERVER_PORT}"
+            f"[IMAGE LISTENING] "
+            f"{SERVER_BIND_HOST}:{SERVER_PORT}"
         )
+
+        # ==================================
+        # START MONITOR SERVER
+        # ==================================
+
+        monitor_listener = create_server_socket(MONITOR_PORT)
+
+        monitor_thread = threading.Thread(
+            target=monitor_server,
+            args=(monitor_listener,),
+            daemon=True,
+            name="SLS-Monitor-Server"
+        )
+
+        monitor_thread.start()
+
+        print(
+            f"[MONITOR LISTENING] "
+            f"{SERVER_BIND_HOST}:{MONITOR_PORT}"
+        )
+
+        # ==================================
+        # SERVER STATUS
+        # ==================================
 
         print("[STATUS] Waiting for client connections...")
         print("[INFO] Press CTRL+C to stop the server.")
         print("-" * 55)
 
-        while True:
+        # ==================================
+        # ACCEPT IMAGE CLIENTS
+        # ==================================
 
-            connection, address = server.accept()
+        while not stop_event.is_set():
 
-            handle_client(
-                connection,
-                address,
-                model
+            connection, address = image_server.accept()
+
+            if stop_event.is_set():
+                connection.close()
+                break
+
+            print(
+                f"[CLIENT CONNECTED] {address[0]}:{address[1]}",
+                flush=True
             )
 
-            print("[STATUS] Waiting for next client...")
+            client_thread = threading.Thread(
+                target=handle_client,
+                args=(
+                    connection,
+                    address,
+                    model,
+                    model_lock
+                ),
+                daemon=True,
+                name="SLS-Image-Client"
+            )
+
+            client_thread.start()
 
     except KeyboardInterrupt:
 
@@ -243,13 +420,21 @@ def main():
 
     except OSError as error:
 
-        print(f"[SERVER ERROR] {error}")
+        if not stop_event.is_set():
+            print(f"[SERVER ERROR] {error}")
 
     finally:
 
-        server.close()
+        stop_event.set()
 
-        print("[SHUTDOWN] Server socket closed.")
+        if image_server is not None:
+            image_server.close()
+
+        if monitor_listener is not None:
+            monitor_listener.close()
+
+        print("[SHUTDOWN] Server sockets closed.")
+        print("[SHUTDOWN] Cloud server stopped.")
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
+
 from pathlib import Path
 from datetime import datetime
 import csv
@@ -35,24 +36,22 @@ class FrameProcessor:
             exist_ok=True
         )
 
-        print("\n[INFO] Connecting to SLS server...")
-
         self.client = SLSClient()
-
-        try:
-            self.client.connect()
-        except Exception:
-            self.client.close()
-            raise
 
         self.csv_file = None
         self.writer = None
 
+        print("\n[INFO] Connecting to SLS server...")
+
         try:
+
+            self.client.connect()
+
             self.initialize_csv()
 
         except Exception:
-            self.client.close()
+
+            self.close()
             raise
 
     # ======================================
@@ -72,7 +71,7 @@ class FrameProcessor:
                 CSV_PATH,
                 "r",
                 newline="",
-                encoding="utf-8"
+                encoding="utf-8-sig"
             ) as file:
 
                 reader = csv.DictReader(file)
@@ -146,14 +145,14 @@ class FrameProcessor:
             "%Y-%m-%d %H:%M:%S"
         )
 
-        # Send frame to the server and receive YOLO results
+        # Send frame to Azure and receive YOLO results.
         result = self.client.process_frame(
             frame=frame,
             image_name=image_name,
             capture_datetime=full_datetime
         )
 
-        # Save numerical results only
+        # Save numerical results only.
         self.writer.writerow({
             "image_name": result["image_name"],
             "capture_datetime": result["capture_datetime"],
@@ -170,7 +169,7 @@ class FrameProcessor:
 
         self.csv_file.flush()
 
-        # Display one line for each processed frame
+        # Display one line for each processed frame.
         print(
             f"[RESULT] {full_datetime} | "
             f"People: {result['people_count']} | "
@@ -179,7 +178,10 @@ class FrameProcessor:
             flush=True
         )
 
-        return result["people_count"], result["processing_time_seconds"]
+        return (
+            result["people_count"],
+            result["processing_time_seconds"]
+        )
 
     # ======================================
     # CLOSE PROCESSOR
@@ -187,8 +189,13 @@ class FrameProcessor:
 
     def close(self):
 
-        if self.csv_file is not None and not self.csv_file.closed:
-            self.csv_file.close()
+        if self.csv_file is not None:
+
+            if not self.csv_file.closed:
+                self.csv_file.close()
+
+            self.csv_file = None
+            self.writer = None
 
         if self.client is not None:
             self.client.close()
