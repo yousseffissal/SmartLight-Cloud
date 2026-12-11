@@ -2,15 +2,19 @@
 import threading
 import time
 
+import cv2
+
 from queue import Queue, Empty, Full
 from datetime import datetime
 
 from camera_source import open_camera_stream
 from config.camera_registry import CAMERAS
+from scripts.terminal_output import camera_log
 
 
-# Maximum preview refresh rate: 10 FPS.
-PREVIEW_INTERVAL = 0.1
+# Live preview refresh rate: approximately 30 FPS.
+PREVIEW_INTERVAL = 1 / 30
+PREVIEW_SIZE = (480, 270)
 
 
 class CameraManager:
@@ -43,38 +47,63 @@ class CameraManager:
 
         self.frame_queue = Queue(maxsize=queue_size)
 
-        # Global shutdown event.
         self.stop_event = threading.Event()
 
-        # Independent event for each camera.
         self.camera_events = {}
-
-        # Camera worker threads.
         self.threads = {}
 
-        # Camera configurations.
         self.camera_configs = {
             camera["camera_id"]: camera
             for camera in self.cameras
         }
 
-        # Shared camera information.
         self.lock = threading.Lock()
 
-        # Camera states.
         self.camera_status = {
             camera_id: "STOPPED"
             for camera_id in self.camera_configs
         }
 
-        # Backward-compatible active status.
         self.camera_active = {
             camera_id: False
             for camera_id in self.camera_configs
         }
 
-        # Latest frames used by the GUI.
+        self.preview_size = PREVIEW_SIZE
+        self.latest_preview_frames = {}
+        self.latest_preview_sequences = {
+            camera_id: 0
+            for camera_id in self.camera_configs
+        }
+
+        # Latest source frames retained for compatibility with existing callers.
         self.latest_frames = {}
+
+    @staticmethod
+    def prepare_preview_frame(frame):
+
+        target_width, target_height = PREVIEW_SIZE
+        height, width = frame.shape[:2]
+
+        if width * target_height > height * target_width:
+            crop_width = max(1, height * target_width // target_height)
+            left = (width - crop_width) // 2
+            frame = frame[:, left:left + crop_width]
+        else:
+            crop_height = max(1, width * target_height // target_width)
+            top = (height - crop_height) // 2
+            frame = frame[top:top + crop_height, :]
+
+        frame = cv2.resize(
+            frame,
+            PREVIEW_SIZE,
+            interpolation=cv2.INTER_AREA
+        )
+
+        return cv2.cvtColor(
+            frame,
+            cv2.COLOR_BGR2RGB
+        )
 
     # ==========================================
     # UPDATE CAMERA STATUS
@@ -97,27 +126,27 @@ class CameraManager:
     def start_camera(self, camera_id):
 
         if camera_id not in self.camera_configs:
-            print(f"[ERROR] Unknown camera: {camera_id}")
+            camera_log(f"[ERROR] Unknown camera: {camera_id}")
             return
 
         if self.stop_event.is_set():
-            print("[ERROR] Camera manager is shutting down.")
+            camera_log("[ERROR] Camera manager is shutting down.")
             return
 
         old_thread = self.threads.get(camera_id)
 
         if old_thread is not None and old_thread.is_alive():
-            print(f"[INFO] {camera_id} is already active.")
+            camera_log(f"[INFO] Camera: {camera_id} is already active.")
             return
 
         camera_event = threading.Event()
-
         self.camera_events[camera_id] = camera_event
 
         with self.lock:
             self.camera_status[camera_id] = "CONNECTING"
             self.camera_active[camera_id] = True
             self.latest_frames.pop(camera_id, None)
+            self.latest_preview_frames.pop(camera_id, None)
 
         thread = threading.Thread(
             target=self.camera_worker,
@@ -130,10 +159,11 @@ class CameraManager:
         )
 
         self.threads[camera_id] = thread
-
         thread.start()
 
-        print(f"[INFO] {camera_id} connection requested.")
+        camera_log(
+            f"[INFO] Camera: {camera_id} | Status: CONNECTING"
+        )
 
     # ==========================================
     # CAMERA WORKER
@@ -149,7 +179,9 @@ class CameraManager:
 
         try:
 
-            print(f"[{camera_id}] Opening camera connection...")
+            camera_log(
+                f"[INFO] Camera: {camera_id} | Opening connection."
+            )
 
             cap = open_camera_stream(camera_config)
 
@@ -158,7 +190,9 @@ class CameraManager:
 
             self.set_camera_status(camera_id, "RUNNING")
 
-            print(f"[{camera_id}] Camera connected successfully.")
+            camera_log(
+                f"[INFO] Camera: {camera_id} | Status: RUNNING"
+            )
 
             next_capture_time = time.monotonic()
             next_preview_time = 0
@@ -168,32 +202,39 @@ class CameraManager:
                 and not camera_event.is_set()
             ):
 
+                # Read the next frame from the original video stream.
                 ret, frame = cap.read()
 
                 if not ret:
 
                     if not camera_event.is_set():
-                        raise RuntimeError("Unable to read video frame.")
+                        raise RuntimeError(
+                            "Unable to read video frame."
+                        )
 
                     break
 
                 current_time = time.monotonic()
 
                 # ----------------------------------
-                # UPDATE LIVE PREVIEW
+                # CONTINUOUS LIVE VIDEO PREVIEW
                 # ----------------------------------
 
                 if current_time >= next_preview_time:
 
+                    preview_frame = self.prepare_preview_frame(frame)
+
                     with self.lock:
                         self.latest_frames[camera_id] = frame.copy()
+                        self.latest_preview_frames[camera_id] = preview_frame
+                        self.latest_preview_sequences[camera_id] += 1
 
                     next_preview_time = (
                         current_time + PREVIEW_INTERVAL
                     )
 
                 # ----------------------------------
-                # SEND FRAME TO PROCESSING QUEUE
+                # FRAME CAPTURE FOR AZURE PROCESSING
                 # ----------------------------------
 
                 if current_time >= next_capture_time:
@@ -212,9 +253,9 @@ class CameraManager:
 
                     except Full:
 
-                        print(
-                            f"[WARNING] {camera_id}: "
-                            "Frame queue is full. Frame skipped."
+                        camera_log(
+                            f"[WARNING] {camera_id} frame queue is full; "
+                            "frame skipped."
                         )
 
                     next_capture_time = (
@@ -226,7 +267,9 @@ class CameraManager:
             camera_error = True
 
             if not camera_event.is_set():
-                print(f"[{camera_id}] ERROR: {error}")
+                camera_log(
+                    f"[WARNING] {camera_id} connection lost: {error}"
+                )
 
         finally:
 
@@ -236,16 +279,23 @@ class CameraManager:
             with self.lock:
 
                 self.latest_frames.pop(camera_id, None)
+                self.latest_preview_frames.pop(camera_id, None)
 
                 if camera_error:
                     self.camera_status[camera_id] = "ERROR"
-
                 else:
                     self.camera_status[camera_id] = "STOPPED"
 
                 self.camera_active[camera_id] = False
 
-            print(f"[{camera_id}] Camera connection closed.")
+            if camera_error:
+                camera_log(
+                    f"[INFO] Camera: {camera_id} | Status: ERROR"
+                )
+            else:
+                camera_log(
+                    f"[INFO] Camera: {camera_id} | Status: STOPPED"
+                )
 
     # ==========================================
     # START ALL CAMERAS
@@ -254,15 +304,17 @@ class CameraManager:
     def start(self):
 
         if self.stop_event.is_set():
-            print("[ERROR] Camera manager has been shut down.")
+            camera_log("[ERROR] Camera manager has been shut down.")
             return
 
-        print(
-            f"[INFO] Starting {len(self.cameras)} cameras..."
+        camera_log(
+            f"[INFO] Starting all cameras ({len(self.cameras)} configured)."
         )
 
         for camera in self.cameras:
             self.start_camera(camera["camera_id"])
+
+        camera_log("[INFO] Start requests sent to all cameras.")
 
     # ==========================================
     # STOP ONE CAMERA
@@ -271,7 +323,7 @@ class CameraManager:
     def stop_camera(self, camera_id):
 
         if camera_id not in self.camera_configs:
-            print(f"[ERROR] Unknown camera: {camera_id}")
+            camera_log(f"[ERROR] Unknown camera: {camera_id}")
             return
 
         thread = self.threads.get(camera_id)
@@ -282,11 +334,16 @@ class CameraManager:
 
             with self.lock:
                 self.latest_frames.pop(camera_id, None)
+                self.latest_preview_frames.pop(camera_id, None)
 
-            print(f"[INFO] {camera_id} is already stopped.")
+            camera_log(
+                f"[INFO] Camera: {camera_id} | Status: STOPPED"
+            )
             return
 
-        print(f"[INFO] Stopping {camera_id}...")
+        camera_log(
+            f"[INFO] Camera: {camera_id} | Status: STOPPING"
+        )
 
         camera_event = self.camera_events.get(camera_id)
 
@@ -299,14 +356,12 @@ class CameraManager:
 
         if thread.is_alive():
 
-            print(
-                f"[WARNING] {camera_id} is still closing. "
-                "Please wait before restarting it."
+            camera_log(
+                f"[WARNING] {camera_id} is still closing; "
+                "wait before restarting it."
             )
 
             return
-
-        print(f"[INFO] {camera_id} stopped.")
 
     # ==========================================
     # STOP ALL CAMERAS
@@ -314,17 +369,24 @@ class CameraManager:
 
     def stop_all(self):
 
-        print("[INFO] Stopping all cameras...")
+        camera_log("[INFO] Stopping all cameras.")
 
         for camera_id in self.camera_configs:
 
             camera_event = self.camera_events.get(camera_id)
+            thread = self.threads.get(camera_id)
 
-            if camera_event is not None:
+            if (
+                camera_event is not None
+                and thread is not None
+                and thread.is_alive()
+            ):
                 camera_event.set()
+                camera_log(
+                    f"[INFO] Camera: {camera_id} | Status: STOPPING"
+                )
 
         for thread in self.threads.values():
-
             thread.join(timeout=5)
 
         for camera_id in self.camera_configs:
@@ -337,14 +399,15 @@ class CameraManager:
 
                 with self.lock:
                     self.latest_frames.pop(camera_id, None)
+                    self.latest_preview_frames.pop(camera_id, None)
 
             else:
 
-                print(
+                camera_log(
                     f"[WARNING] {camera_id} is still closing."
                 )
 
-        print("[INFO] Camera shutdown requested.")
+        camera_log("[INFO] Camera shutdown requested.")
 
     # ==========================================
     # GET NEXT FRAME FOR YOLO
@@ -395,6 +458,20 @@ class CameraManager:
 
             return frame.copy()
 
+    def get_latest_preview(self, camera_id):
+
+        with self.lock:
+
+            frame = self.latest_preview_frames.get(camera_id)
+
+            if frame is None:
+                return None
+
+            return (
+                self.latest_preview_sequences[camera_id],
+                frame.copy()
+            )
+
     # ==========================================
     # GET CAMERA STATUS
     # ==========================================
@@ -413,15 +490,12 @@ class CameraManager:
 
     def show_status(self):
 
-        print("\n========== CAMERA STATUS ==========")
+        camera_log("[INFO] Camera statuses:")
 
         for camera_id in self.camera_configs:
 
             status = self.get_status(camera_id)
-
-            print(f"{camera_id}: {status}")
-
-        print("===================================\n")
+            camera_log(f"[INFO] Camera: {camera_id} | Status: {status}")
 
     # ==========================================
     # GLOBAL SHUTDOWN
@@ -430,5 +504,4 @@ class CameraManager:
     def stop(self):
 
         self.stop_event.set()
-
         self.stop_all()
