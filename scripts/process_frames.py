@@ -4,7 +4,7 @@ from datetime import datetime
 import csv
 
 from client import SLSClient
-from scripts.terminal_output import camera_log, processing_log
+from scripts.terminal_output import processing_log
 
 
 # ==========================================
@@ -43,16 +43,11 @@ class FrameProcessor:
         self.csv_file = None
         self.writer = None
 
-        camera_log("[INFO] Initializing frame processor.")
-
         try:
 
             self.client.connect()
 
             self.initialize_csv()
-
-            camera_log("[READY] Frame processor initialized.")
-            camera_log("[INFO] Results are being saved to people_count.csv.")
 
         except Exception:
 
@@ -90,8 +85,6 @@ class FrameProcessor:
                     raise ValueError(
                         "Existing CSV contains unexpected columns."
                     )
-
-                camera_log("[INFO] Updating existing CSV structure.")
 
                 with open(
                     CSV_PATH,
