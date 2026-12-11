@@ -22,7 +22,7 @@ PROJECT_DIR = Path(__file__).resolve().parents[1]
 if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
-from scripts.terminal_output import camera_log
+from scripts.terminal_output import processing_log
 
 
 # ==========================================
@@ -138,8 +138,13 @@ class SLSClient:
 
     def connect(self):
 
-        camera_log("[INFO] Connecting to Azure image processing server.")
-        camera_log(f"[CONNECTING] {self.host}:{self.port}")
+        processing_log(
+            "[CONNECTION] Connecting to Azure Image Processing Server..."
+        )
+        processing_log(
+            f"[CONNECTING] Server Address: {self.host}:{self.port}"
+        )
+        processing_log("[STATUS] Attempting to establish connection...")
 
         self.connection = socket.create_connection(
             (self.host, self.port),
@@ -148,13 +153,19 @@ class SLSClient:
 
         self.connection.settimeout(120)
 
-        camera_log("[CONNECTED] Image processing server.")
+        processing_log(
+            "[CONNECTED] Successfully connected to Azure Image Processing Server."
+        )
 
         try:
 
+            processing_log("")
+            processing_log("-" * 55)
             self.connect_monitor()
 
-            camera_log("[CONNECTED] Resource monitoring server.")
+            processing_log(
+                "[CONNECTED] Successfully connected to Azure Monitoring Server."
+            )
 
         except Exception:
 
@@ -163,11 +174,25 @@ class SLSClient:
 
             raise
 
+        processing_log("")
+        processing_log("-" * 55)
+        processing_log(
+            "[READY] All server connections established successfully."
+        )
+
     # ======================================
     # MONITOR SERVER CONNECTION
     # ======================================
 
     def connect_monitor(self):
+
+        processing_log(
+            "[CONNECTION] Connecting to Azure Monitoring Server..."
+        )
+        processing_log(
+            f"[CONNECTING] Server Address: {self.host}:{MONITOR_PORT}"
+        )
+        processing_log("[STATUS] Attempting to establish connection...")
 
         self.monitor_connection = socket.create_connection(
             (self.host, MONITOR_PORT),
@@ -271,7 +296,7 @@ class SLSClient:
         except (ConnectionError, OSError):
 
             if not self.monitor_stop_event.is_set():
-                camera_log(
+                processing_log(
                     "[WARNING] Resource monitoring connection interrupted."
                 )
 
@@ -386,6 +411,9 @@ class SLSClient:
 
             self.monitor_connection.close()
             self.monitor_connection = None
+            processing_log(
+                "[DISCONNECTED] Azure Monitoring Server connection closed."
+            )
 
         if self.monitor_thread is not None:
 
@@ -397,9 +425,9 @@ class SLSClient:
             self.connection.close()
             self.connection = None
 
-            camera_log("[DISCONNECTED] Image server connection closed.")
-
-        camera_log("[DISCONNECTED] All client connections closed.")
+            processing_log(
+                "[DISCONNECTED] Azure Image Processing Server connection closed."
+            )
 
 
 # ==========================================
