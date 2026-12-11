@@ -1,12 +1,8 @@
 numpy
-opencv-python
-mss
-pynput
-Pillow
+opencv-python>=4.5.2
 yt-dlp
 python-dotenv
 ultralytics
 matplotlib
 pandas
 psutil
-customtkinter
