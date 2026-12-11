@@ -157,35 +157,19 @@ class SLSClient:
             "[CONNECTED] Successfully connected to Azure Image Processing Server."
         )
 
-        try:
-
-            processing_log("")
-            processing_log("-" * 55)
-            self.connect_monitor()
-
-            processing_log(
-                "[CONNECTED] Successfully connected to Azure Monitoring Server."
-            )
-
-        except Exception:
-
-            self.connection.close()
-            self.connection = None
-
-            raise
-
-        processing_log("")
-        processing_log("-" * 55)
-        processing_log(
-            "[READY] All server connections established successfully."
-        )
-
     # ======================================
     # MONITOR SERVER CONNECTION
     # ======================================
 
     def connect_monitor(self):
 
+        if self.monitor_connection is not None:
+            raise RuntimeError(
+                "Monitoring server connection is already open."
+            )
+
+        processing_log("")
+        processing_log("-" * 55)
         processing_log(
             "[CONNECTION] Connecting to Azure Monitoring Server..."
         )
@@ -210,6 +194,15 @@ class SLSClient:
         )
 
         self.monitor_thread.start()
+
+        processing_log(
+            "[CONNECTED] Successfully connected to Azure Monitoring Server."
+        )
+        processing_log("")
+        processing_log("-" * 55)
+        processing_log(
+            "[READY] All server connections established successfully."
+        )
 
     # ======================================
     # SAVE RESOURCE MEASUREMENTS
