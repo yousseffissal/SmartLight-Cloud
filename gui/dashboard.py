@@ -1,10 +1,11 @@
 
 import threading
+import tkinter as tk
 
 import customtkinter as ctk
-import cv2
 
-from PIL import Image
+from PIL import Image, ImageTk
+from scripts.terminal_output import camera_log
 
 
 class Dashboard:
@@ -15,10 +16,15 @@ class Dashboard:
         self.cameras = cameras
         self.camera_manager = camera_manager
 
-        self.preview_interval = 100
-        self.preview_size = (480, 270)
+        self.preview_interval = 33
+        self.preview_size = camera_manager.preview_size
+        self.preview_photo_images = {}
+        self.last_preview_sequences = {}
 
-        self.preview_images = {}
+        self.last_preview_status = {}
+        self.last_camera_status = {}
+        self.closed = False
+        self.refresh_after_id = None
 
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
@@ -212,17 +218,13 @@ class Dashboard:
                 pady=(15, 8)
             )
 
-            # Live preview
-
-            preview = ctk.CTkLabel(
+            preview = tk.Canvas(
                 card,
-                text="CAMERA OFFLINE",
                 width=self.preview_size[0],
                 height=self.preview_size[1],
-                fg_color="#0D131D",
-                corner_radius=10,
-                text_color="#778397",
-                font=("Arial", 16, "bold")
+                background="#0D131D",
+                highlightthickness=0,
+                bd=0
             )
 
             preview.pack(
@@ -230,6 +232,35 @@ class Dashboard:
                 padx=15,
                 pady=5
             )
+
+            image_item = preview.create_image(
+                self.preview_size[0] // 2,
+                self.preview_size[1] // 2,
+                anchor="center"
+            )
+
+            placeholder_item = preview.create_text(
+                self.preview_size[0] // 2,
+                self.preview_size[1] // 2,
+                text="CAMERA STOPPED",
+                fill="#778397",
+                font=("Arial", 16, "bold")
+            )
+
+            preview.bind(
+                "<Configure>",
+                lambda event, canvas=preview, item=image_item: (
+                    canvas.coords(
+                        item,
+                        event.width // 2,
+                        event.height // 2
+                    )
+                )
+            )
+
+            self.last_preview_status[camera_id] = "STOPPED"
+            self.last_camera_status[camera_id] = "STOPPED"
+            self.last_preview_sequences[camera_id] = None
 
             # Camera status
 
@@ -291,6 +322,8 @@ class Dashboard:
 
             self.camera_cards[camera_id] = {
                 "preview": preview,
+                "preview_image": image_item,
+                "placeholder": placeholder_item,
                 "status": status,
                 "start_button": start_button,
                 "stop_button": stop_button
@@ -339,86 +372,143 @@ class Dashboard:
         ).start()
 
     # ==========================================
+    # DISPLAY LIVE VIDEO FRAME
+    # ==========================================
+
+    def update_preview(self, camera_id, frame):
+
+        image = Image.fromarray(frame)
+        camera_image = self.preview_photo_images.get(camera_id)
+
+        if camera_image is None:
+            camera_image = ImageTk.PhotoImage(
+                image=image,
+                master=self.root
+            )
+            self.preview_photo_images[camera_id] = camera_image
+            card = self.camera_cards[camera_id]
+            card["preview"].itemconfigure(
+                card["preview_image"],
+                image=camera_image
+            )
+            card["preview"].itemconfigure(
+                card["placeholder"],
+                state="hidden"
+            )
+        else:
+            camera_image.paste(image)
+
+        self.last_preview_status[camera_id] = "RUNNING"
+
+    # ==========================================
+    # DISPLAY CAMERA PLACEHOLDER
+    # ==========================================
+
+    def show_placeholder(self, camera_id, status):
+
+        if (
+            self.last_preview_status.get(camera_id) == status
+            and camera_id not in self.preview_photo_images
+        ):
+            return
+
+        messages = {
+            "CONNECTING": "CONNECTING...",
+            "STOPPING": "STOPPING...",
+            "STOPPED": "CAMERA STOPPED",
+            "ERROR": "CONNECTION ERROR",
+            "RUNNING": "WAITING FOR VIDEO..."
+        }
+
+        card = self.camera_cards[camera_id]
+        card["preview"].itemconfigure(
+            card["preview_image"],
+            image=""
+        )
+        card["preview"].itemconfigure(
+            card["placeholder"],
+            text=messages.get(status, "CAMERA OFFLINE"),
+            state="normal"
+        )
+
+        self.preview_photo_images.pop(camera_id, None)
+        self.last_preview_sequences[camera_id] = None
+        self.last_preview_status[camera_id] = status
+
+    # ==========================================
     # REFRESH CAMERA PREVIEWS
     # ==========================================
 
     def refresh_dashboard(self):
 
-        for camera in self.cameras:
+        if self.closed:
+            return
 
-            camera_id = camera["camera_id"]
-            card = self.camera_cards[camera_id]
+        self.refresh_after_id = None
 
-            status = self.camera_manager.get_status(camera_id)
+        try:
 
-            status_colors = {
-                "RUNNING": "#27AE75",
-                "CONNECTING": "#F1C40F",
-                "STOPPED": "#EF5350",
-                "STOPPING": "#F39C12",
-                "ERROR": "#E74C3C"
-            }
+            for camera in self.cameras:
 
-            card["status"].configure(
-                text=f"● {status}",
-                text_color=status_colors.get(
-                    status,
-                    "#AAB5C5"
+                camera_id = camera["camera_id"]
+                card = self.camera_cards[camera_id]
+
+                status = self.camera_manager.get_status(
+                    camera_id
                 )
-            )
 
-            frame = self.camera_manager.get_latest_frame(
-                camera_id
-            )
+                status_colors = {
+                    "RUNNING": "#27AE75",
+                    "CONNECTING": "#F1C40F",
+                    "STOPPED": "#EF5350",
+                    "STOPPING": "#F39C12",
+                    "ERROR": "#E74C3C"
+                }
 
-            if frame is None:
+                if self.last_camera_status[camera_id] != status:
+                    card["status"].configure(
+                        text=f"● {status}",
+                        text_color=status_colors.get(
+                            status,
+                            "#AAB5C5"
+                        )
+                    )
+                    self.last_camera_status[camera_id] = status
 
-                if status == "CONNECTING":
-                    placeholder = "CONNECTING..."
-                elif status == "ERROR":
-                    placeholder = "CAMERA ERROR"
-                elif status == "STOPPING":
-                    placeholder = "STOPPING..."
+                preview_data = self.camera_manager.get_latest_preview(
+                    camera_id
+                )
+
+                if preview_data is not None and status == "RUNNING":
+
+                    sequence, frame = preview_data
+
+                    if sequence != self.last_preview_sequences[camera_id]:
+                        self.update_preview(camera_id, frame)
+                        self.last_preview_sequences[camera_id] = sequence
+
                 else:
-                    placeholder = "CAMERA OFFLINE"
 
-                card["preview"].configure(
-                    image=None,
-                    text=placeholder
-                )
+                    self.show_placeholder(
+                        camera_id,
+                        status
+                    )
 
-                self.preview_images.pop(camera_id, None)
+        except Exception as error:
 
-                continue
-
-            # Convert OpenCV BGR to RGB.
-
-            frame_rgb = cv2.cvtColor(
-                frame,
-                cv2.COLOR_BGR2RGB
+            camera_log(
+                f"[WARNING] Dashboard preview refresh failed: {error}"
             )
 
-            image = Image.fromarray(frame_rgb)
-
-            image.thumbnail(self.preview_size)
-
-            camera_image = ctk.CTkImage(
-                light_image=image,
-                dark_image=image,
-                size=image.size
-            )
-
-            self.preview_images[camera_id] = camera_image
-
-            card["preview"].configure(
-                image=camera_image,
-                text=""
-            )
-
-        self.root.after(
-            self.preview_interval,
-            self.refresh_dashboard
-        )
+        finally:
+            if not self.closed:
+                try:
+                    self.refresh_after_id = self.root.after(
+                        self.preview_interval,
+                        self.refresh_dashboard
+                    )
+                except tk.TclError:
+                    self.closed = True
 
     # ==========================================
     # CLOSE WINDOW
@@ -426,7 +516,19 @@ class Dashboard:
 
     def set_close_callback(self, callback):
 
+        def close_dashboard():
+            self.closed = True
+
+            if self.refresh_after_id is not None:
+                try:
+                    self.root.after_cancel(self.refresh_after_id)
+                except tk.TclError:
+                    pass
+                self.refresh_after_id = None
+
+            callback()
+
         self.root.protocol(
             "WM_DELETE_WINDOW",
-            callback
+            close_dashboard
         )
