@@ -4,6 +4,7 @@ from datetime import datetime
 import csv
 
 from client import SLSClient
+from scripts.terminal_output import camera_log, processing_log
 
 
 # ==========================================
@@ -42,7 +43,7 @@ class FrameProcessor:
         self.csv_file = None
         self.writer = None
 
-        print("\n[INFO] Initializing frame processor...")
+        camera_log("[INFO] Initializing frame processor.")
 
         try:
 
@@ -50,8 +51,8 @@ class FrameProcessor:
 
             self.initialize_csv()
 
-            print("[READY] Frame processor initialized.")
-            print(f"[CSV] Results file: {CSV_PATH}")
+            camera_log("[READY] Frame processor initialized.")
+            camera_log("[INFO] Results are being saved to people_count.csv.")
 
         except Exception:
 
@@ -90,7 +91,7 @@ class FrameProcessor:
                         "Existing CSV contains unexpected columns."
                     )
 
-                print("[INFO] Updating existing CSV structure...")
+                camera_log("[INFO] Updating existing CSV structure.")
 
                 with open(
                     CSV_PATH,
@@ -194,14 +195,18 @@ class FrameProcessor:
 
         self.csv_file.flush()
 
-        # Display one line for each processed frame.
-        print(
-            f"[CSV SAVED] {camera_id} | "
-            f"{full_datetime} | "
+        display_datetime = result["capture_datetime"].replace(
+            "T",
+            " ",
+            1
+        )
+
+        processing_log(
+            f"[RESULT] Camera: {camera_id} | "
+            f"DateTime: {display_datetime} | "
             f"People: {result['people_count']} | "
             f"YOLO: {result['processing_time_seconds']:.3f}s | "
-            f"Round Trip: {result['round_trip_time_seconds']:.3f}s",
-            flush=True
+            f"Round Trip: {result['round_trip_time_seconds']:.3f}s"
         )
 
         return (
