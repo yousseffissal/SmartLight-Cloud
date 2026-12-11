@@ -21,6 +21,11 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 from scripts.camera_manager import CameraManager
 from scripts.process_frames import FrameProcessor
 from scripts.config.camera_registry import CAMERAS
+from scripts.terminal_output import (
+    CameraTerminal,
+    camera_log,
+    processing_log
+)
 
 from gui.dashboard import Dashboard
 
@@ -39,6 +44,7 @@ camera_shutdown_thread = None
 
 dashboard = None
 root = None
+camera_terminal = None
 
 shutdown_started = False
 cameras_started = False
@@ -54,13 +60,13 @@ def processing_worker():
 
     try:
 
-        print("[INFO] Initializing Azure connection...")
+        camera_log("[INFO] Initializing Azure connection.")
 
         processor = FrameProcessor()
 
         connection_queue.put(("CONNECTED", None))
 
-        print("[READY] Azure connection established.")
+        camera_log("[READY] Azure connection established.")
 
         while not shutdown_event.is_set():
 
@@ -82,7 +88,10 @@ def processing_worker():
 
     except Exception as error:
 
-        print(f"[ERROR] Processing worker: {error}")
+        if processor is None:
+            camera_log(f"[ERROR] Client initialization failed: {error}")
+        else:
+            processing_log(f"[ERROR] Frame processing failed: {error}")
 
         connection_queue.put(("ERROR", str(error)))
 
@@ -92,9 +101,9 @@ def processing_worker():
 
             processor.close()
 
-            print("[INFO] Azure connection closed.")
+            camera_log("[INFO] Azure connection closed.")
 
-        print("[INFO] Processing thread finished.")
+        camera_log("[INFO] Processing thread finished.")
 
 
 # ==========================================
@@ -111,23 +120,19 @@ def refresh_events():
     while True:
 
         try:
-            status, message = connection_queue.get_nowait()
+            status, _ = connection_queue.get_nowait()
 
         except Empty:
             break
 
         if status == "CONNECTED":
 
-            print("[READY] Starting configured cameras...")
+            camera_log("[READY] Starting configured cameras...")
 
             if not cameras_started:
 
                 camera_manager.start()
                 cameras_started = True
-
-        elif status == "ERROR":
-
-            print(f"[AZURE CONNECTION ERROR] {message}")
 
     root.after(200, refresh_events)
 
@@ -146,7 +151,7 @@ def close_application():
 
     shutdown_started = True
 
-    print("[INFO] Shutdown requested.")
+    camera_log("[INFO] Shutdown requested from Dashboard.")
 
     shutdown_event.set()
 
@@ -179,8 +184,8 @@ def check_shutdown():
 
     if camera_finished and processing_finished:
 
-        print("[INFO] All threads finished.")
-        print("[INFO] Application shutdown completed.")
+        camera_log("[INFO] All threads finished.")
+        camera_log("[INFO] Application shutdown completed.")
 
         root.destroy()
 
@@ -199,19 +204,21 @@ def main():
     global processing_thread
     global dashboard
     global root
-
-    print("=" * 55)
-    print("             SMART LIGHTING SYSTEM")
-    print("               CAMERA CONTROL")
-    print("=" * 55)
-
-    print(f"[INFO] Configured cameras: {len(CAMERAS)}")
+    global camera_terminal
 
     try:
+
+        camera_terminal = CameraTerminal()
+        camera_terminal.start()
+
+        camera_log(
+            f"[INFO] Configured cameras: {len(CAMERAS)}"
+        )
 
         # Initialize camera manager.
 
         camera_manager = CameraManager()
+        camera_manager.show_status()
 
         # Create GUI.
 
@@ -239,14 +246,14 @@ def main():
 
         root.after(200, refresh_events)
 
-        print("[INFO] Dashboard initialized.")
-        print("[INFO] Waiting for Azure connection...")
+        camera_log("[INFO] Dashboard initialized.")
+        camera_log("[INFO] Waiting for Azure connection.")
 
         root.mainloop()
 
     except KeyboardInterrupt:
 
-        print("\n[INFO] Application interrupted.")
+        camera_log("[INFO] Application interrupted.")
 
         shutdown_event.set()
 
@@ -255,7 +262,7 @@ def main():
 
     except Exception as error:
 
-        print(f"[ERROR] Application startup failed: {error}")
+        processing_log(f"[ERROR] Application startup failed: {error}")
 
         shutdown_event.set()
 
@@ -263,6 +270,14 @@ def main():
             camera_manager.stop()
 
         raise
+
+    finally:
+
+        if camera_terminal is not None:
+            if camera_terminal.connection is not None:
+                camera_log("[INFO] Camera control terminal closing.")
+            camera_terminal.close()
+            camera_terminal = None
 
 
 # ==========================================
