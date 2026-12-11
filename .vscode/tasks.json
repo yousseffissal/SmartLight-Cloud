@@ -1,3 +1,4 @@
+
 {
     "version": "2.0.0",
     "tasks": [
@@ -10,7 +11,7 @@
                 "${workspaceFolder}\\scripts\\server.py"
             ],
             "options": {
-                "cwd": "${workspaceFolder}\\scripts"
+                "cwd": "${workspaceFolder}"
             },
             "problemMatcher": [],
             "presentation": {
@@ -21,15 +22,15 @@
             }
         },
         {
-            "label": "Start SLS Client",
+            "label": "Start SLS Client (Multi-Camera)",
             "type": "process",
             "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
             "args": [
                 "-u",
-                "${workspaceFolder}\\scripts\\capture_frames.py"
+                "${workspaceFolder}\\main.py"
             ],
             "options": {
-                "cwd": "${workspaceFolder}\\scripts"
+                "cwd": "${workspaceFolder}"
             },
             "problemMatcher": [],
             "presentation": {
@@ -52,26 +53,7 @@
                 "${workspaceFolder}\\scripts\\plot_results.py"
             ],
             "options": {
-                "cwd": "${workspaceFolder}\\scripts"
-            },
-            "problemMatcher": [],
-            "presentation": {
-                "echo": true,
-                "reveal": "always",
-                "focus": false,
-                "panel": "dedicated"
-            }
-        },
-        {
-            "label": "Monitor Resources",
-            "type": "process",
-            "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
-            "args": [
-                "-u",
-                "${workspaceFolder}\\scripts\\monitor_resources.py"
-            ],
-            "options": {
-                "cwd": "${workspaceFolder}\\scripts"
+                "cwd": "${workspaceFolder}"
             },
             "problemMatcher": [],
             "presentation": {
@@ -90,7 +72,7 @@
                 "${workspaceFolder}\\scripts\\analyze_resources.py"
             ],
             "options": {
-                "cwd": "${workspaceFolder}\\scripts"
+                "cwd": "${workspaceFolder}"
             },
             "problemMatcher": [],
             "presentation": {
