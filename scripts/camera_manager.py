@@ -148,6 +148,13 @@ class CameraManager:
             self.latest_frames.pop(camera_id, None)
             self.latest_preview_frames.pop(camera_id, None)
 
+        camera_log(
+            f"[INFO] Camera: {camera_id} | Opening connection."
+        )
+        camera_log(
+            f"[INFO] Camera: {camera_id} | Status: CONNECTING"
+        )
+
         thread = threading.Thread(
             target=self.camera_worker,
             args=(
@@ -160,10 +167,6 @@ class CameraManager:
 
         self.threads[camera_id] = thread
         thread.start()
-
-        camera_log(
-            f"[INFO] Camera: {camera_id} | Status: CONNECTING"
-        )
 
     # ==========================================
     # CAMERA WORKER
@@ -178,10 +181,6 @@ class CameraManager:
         camera_error = False
 
         try:
-
-            camera_log(
-                f"[INFO] Camera: {camera_id} | Opening connection."
-            )
 
             cap = open_camera_stream(camera_config)
 
@@ -268,7 +267,7 @@ class CameraManager:
 
             if not camera_event.is_set():
                 camera_log(
-                    f"[WARNING] {camera_id} connection lost: {error}"
+                    f"[ERROR] Camera: {camera_id} | Connection failed: {error}"
                 )
 
         finally:
@@ -288,9 +287,14 @@ class CameraManager:
 
                 self.camera_active[camera_id] = False
 
+            if camera_event.is_set() and not self.stop_event.is_set():
+                camera_log(
+                    f"[INFO] Camera: {camera_id} | Stopped by user."
+                )
+
             if camera_error:
                 camera_log(
-                    f"[INFO] Camera: {camera_id} | Status: ERROR"
+                    f"[ERROR] Camera: {camera_id} | Status: ERROR"
                 )
             else:
                 camera_log(
@@ -337,13 +341,12 @@ class CameraManager:
                 self.latest_preview_frames.pop(camera_id, None)
 
             camera_log(
+                f"[INFO] Camera: {camera_id} | Stopped by user."
+            )
+            camera_log(
                 f"[INFO] Camera: {camera_id} | Status: STOPPED"
             )
             return
-
-        camera_log(
-            f"[INFO] Camera: {camera_id} | Status: STOPPING"
-        )
 
         camera_event = self.camera_events.get(camera_id)
 
@@ -382,9 +385,6 @@ class CameraManager:
                 and thread.is_alive()
             ):
                 camera_event.set()
-                camera_log(
-                    f"[INFO] Camera: {camera_id} | Status: STOPPING"
-                )
 
         for thread in self.threads.values():
             thread.join(timeout=5)
@@ -407,7 +407,7 @@ class CameraManager:
                     f"[WARNING] {camera_id} is still closing."
                 )
 
-        camera_log("[INFO] Camera shutdown requested.")
+        camera_log("[INFO] All cameras stopped by user.")
 
     # ==========================================
     # GET NEXT FRAME FOR YOLO
