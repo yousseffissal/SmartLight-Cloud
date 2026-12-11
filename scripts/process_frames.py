@@ -124,6 +124,10 @@ class FrameProcessor:
             self.writer.writeheader()
             self.csv_file.flush()
 
+    def start_monitoring(self):
+
+        self.client.connect_monitor()
+
     # ======================================
     # PROCESS ONE FRAME
     # ======================================
