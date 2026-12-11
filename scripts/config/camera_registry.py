@@ -37,32 +37,13 @@ else:
 # ==========================================
 
 CAMERAS = [
-
     {
-        "camera_id": "camera_01",
-        "source_type": SOURCE_TYPE,
-        "source": CAMERA_SOURCE,
-        "youtube_format": YOUTUBE_FORMAT,
-        "deno_path": DENO_PATH,
-        "capture_interval": CAPTURE_INTERVAL
-    },
-
-    {
-        "camera_id": "camera_02",
-        "source_type": SOURCE_TYPE,
-        "source": CAMERA_SOURCE,
-        "youtube_format": YOUTUBE_FORMAT,
-        "deno_path": DENO_PATH,
-        "capture_interval": CAPTURE_INTERVAL
-    },
-
-    {
-        "camera_id": "camera_03",
+        "camera_id": f"camera_{i:02d}",
         "source_type": SOURCE_TYPE,
         "source": CAMERA_SOURCE,
         "youtube_format": YOUTUBE_FORMAT,
         "deno_path": DENO_PATH,
         "capture_interval": CAPTURE_INTERVAL
     }
-
+    for i in range(1, 10)
 ]
