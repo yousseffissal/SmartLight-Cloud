@@ -5,6 +5,7 @@ import json
 import time
 import threading
 import csv
+import sys
 
 from pathlib import Path
 from datetime import datetime
@@ -16,6 +17,12 @@ from config.network_config import (
     SERVER_PORT,
     MONITOR_PORT
 )
+
+PROJECT_DIR = Path(__file__).resolve().parents[1]
+if str(PROJECT_DIR) not in sys.path:
+    sys.path.insert(0, str(PROJECT_DIR))
+
+from scripts.terminal_output import camera_log
 
 
 # ==========================================
@@ -131,9 +138,8 @@ class SLSClient:
 
     def connect(self):
 
-        print_section("AZURE CONNECTION")
-
-        print(f"[CONNECTING] {self.host}:{self.port}")
+        camera_log("[INFO] Connecting to Azure image processing server.")
+        camera_log(f"[CONNECTING] {self.host}:{self.port}")
 
         self.connection = socket.create_connection(
             (self.host, self.port),
@@ -142,13 +148,13 @@ class SLSClient:
 
         self.connection.settimeout(120)
 
-        print("[CONNECTED] Image processing server.")
+        camera_log("[CONNECTED] Image processing server.")
 
         try:
 
             self.connect_monitor()
 
-            print("[CONNECTED] Resource monitoring server.")
+            camera_log("[CONNECTED] Resource monitoring server.")
 
         except Exception:
 
@@ -265,7 +271,9 @@ class SLSClient:
         except (ConnectionError, OSError):
 
             if not self.monitor_stop_event.is_set():
-                print("[MONITOR WARNING] Monitoring connection interrupted.")
+                camera_log(
+                    "[WARNING] Resource monitoring connection interrupted."
+                )
 
     # ======================================
     # PROCESS FRAME
@@ -352,16 +360,6 @@ class SLSClient:
         ):
             raise ValueError("Invalid processing time in response.")
 
-        # Display result.
-        print(
-            f"[PROCESSING COMPLETE] "
-            f"Camera: {camera_id} | "
-            f"People: {people_count} | "
-            f"YOLO: {processing_time:.3f}s | "
-            f"Round Trip: {round_trip_time:.3f}s",
-            flush=True
-        )
-
         return {
             "camera_id": camera_id,
             "image_name": image_name,
@@ -399,9 +397,9 @@ class SLSClient:
             self.connection.close()
             self.connection = None
 
-            print("[DISCONNECTED] Image server connection closed.")
+            camera_log("[DISCONNECTED] Image server connection closed.")
 
-        print("[DISCONNECTED] All client connections closed.")
+        camera_log("[DISCONNECTED] All client connections closed.")
 
 
 # ==========================================
