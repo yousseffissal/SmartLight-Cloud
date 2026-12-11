@@ -51,7 +51,7 @@ def server_print(*args, **kwargs):
 def print_banner():
 
     with server_output_lock:
-        print("\n" + "=" * 75)
+        print("=" * 75)
         print("                    SMART LIGHTING SYSTEM")
         print("                         CLOUD SERVER")
         print("=" * 75)
@@ -302,6 +302,12 @@ def handle_monitor_client(connection, address):
         monitor.stop()
         connection.close()
 
+        if not stop_event.is_set():
+            server_print(
+                f"[MONITOR DISCONNECTED] {address[0]}:{address[1]}",
+                flush=True
+            )
+
 
 # ==========================================
 # MONITOR SERVER
@@ -386,8 +392,6 @@ def main():
         # LOAD YOLO
         # ==================================
 
-        print_section("MODEL INITIALIZATION")
-
         server_print("[STARTUP] Loading YOLO model...")
 
         model = YOLO(str(MODEL_PATH))
@@ -401,8 +405,6 @@ def main():
         # ==================================
 
         image_server = create_server_socket(SERVER_PORT)
-
-        print_section("NETWORK CONFIGURATION")
 
         server_print(f"[IMAGE SERVER]   {SERVER_BIND_HOST}:{SERVER_PORT}")
 
@@ -427,12 +429,11 @@ def main():
         # SERVER READY
         # ==================================
 
-        print_section("SERVER STATUS")
-
         server_print("[READY] Cloud server is running.")
         server_print("[INFO] Waiting for client connections...")
-        server_print("-" * 75)
+        server_print("")
         server_print("[INFO] Press CTRL+C to stop the server.")
+        server_print("-" * 75)
 
         # ==================================
         # ACCEPT CLIENTS
