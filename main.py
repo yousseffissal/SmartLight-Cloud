@@ -41,6 +41,8 @@ connection_queue = Queue()
 camera_manager = None
 processing_thread = None
 camera_shutdown_thread = None
+monitor_start_thread = None
+frame_processor = None
 
 dashboard = None
 root = None
@@ -48,6 +50,8 @@ camera_terminal = None
 
 shutdown_started = False
 cameras_started = False
+monitoring_attempted = False
+reported_camera_errors = set()
 
 
 # ==========================================
@@ -62,7 +66,7 @@ def processing_worker():
 
         processor = FrameProcessor()
 
-        connection_queue.put(("CONNECTED", None))
+        connection_queue.put(("IMAGE_CONNECTED", processor))
 
         while not shutdown_event.is_set():
 
@@ -93,10 +97,89 @@ def processing_worker():
 
     finally:
 
+        if (
+            monitor_start_thread is not None
+            and monitor_start_thread.is_alive()
+        ):
+            monitor_start_thread.join()
+
         if processor is not None:
 
             processor.close()
 
+
+def monitoring_worker(processor):
+
+    try:
+
+        if shutdown_event.is_set():
+            return
+
+        processor.start_monitoring()
+        connection_queue.put(("MONITORING_STARTED", None))
+
+    except Exception as error:
+
+        connection_queue.put(("MONITORING_ERROR", str(error)))
+
+
+def start_monitoring_when_cameras_are_ready():
+
+    global monitoring_attempted
+    global monitor_start_thread
+
+    if (
+        frame_processor is None
+        or not cameras_started
+        or monitoring_attempted
+        or shutdown_started
+    ):
+        return
+
+    statuses = camera_manager.get_statuses()
+    camera_ids = [
+        camera["camera_id"]
+        for camera in camera_manager.cameras
+    ]
+
+    for camera_id in camera_ids:
+
+        status = statuses.get(camera_id, "UNKNOWN")
+
+        if status == "ERROR":
+
+            if camera_id not in reported_camera_errors:
+                camera_log(
+                    f"[ERROR] Resource Monitoring not started: "
+                    f"Camera: {camera_id} | Status: {status}"
+                )
+                reported_camera_errors.add(camera_id)
+
+        else:
+            reported_camera_errors.discard(camera_id)
+
+    if not all(
+        statuses.get(camera_id) == "RUNNING"
+        for camera_id in camera_ids
+    ):
+        return
+
+    camera_log("[READY] All cameras are running successfully.")
+    monitoring_attempted = True
+
+    monitor_start_thread = threading.Thread(
+        target=monitoring_worker,
+        args=(frame_processor,),
+        daemon=True,
+        name="SLS-Monitor-Startup"
+    )
+
+    try:
+        monitor_start_thread.start()
+    except Exception as error:
+        processing_log(
+            f"[ERROR] Could not start Azure Resource Monitoring: {error}"
+        )
 
 # ==========================================
 # UPDATE APPLICATION EVENTS
@@ -105,6 +188,7 @@ def processing_worker():
 def refresh_events():
 
     global cameras_started
+    global frame_processor
 
     if shutdown_started:
         return
@@ -112,19 +196,30 @@ def refresh_events():
     while True:
 
         try:
-            status, _ = connection_queue.get_nowait()
+            status, payload = connection_queue.get_nowait()
 
         except Empty:
             break
 
-        if status == "CONNECTED":
+        if status == "IMAGE_CONNECTED":
 
+            frame_processor = payload
             camera_log("[READY] Starting configured cameras...")
 
             if not cameras_started:
 
                 camera_manager.start()
                 cameras_started = True
+
+        elif status == "MONITORING_STARTED":
+            processing_log("[MONITORING] Resource monitoring started.")
+
+        elif status == "MONITORING_ERROR":
+            processing_log(
+                f"[ERROR] Azure Resource Monitoring failed: {payload}"
+            )
+
+    start_monitoring_when_cameras_are_ready()
 
     root.after(200, refresh_events)
 
@@ -250,9 +345,6 @@ def main():
         # Start GUI event updates.
 
         root.after(200, refresh_events)
-
-        camera_log("[INFO] Dashboard initialized.")
-        camera_log("[INFO] Waiting for Azure server connections.")
 
         root.mainloop()
 
