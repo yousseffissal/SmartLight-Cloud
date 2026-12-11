@@ -33,11 +33,29 @@ stop_event = threading.Event()
 
 
 # ==========================================
+# TERMINAL DISPLAY
+# ==========================================
+
+def print_banner():
+
+    print("\n" + "=" * 75)
+    print("                    SMART LIGHTING SYSTEM")
+    print("                         CLOUD SERVER")
+    print("=" * 75)
+
+
+def print_section(title):
+
+    print("\n" + "-" * 75)
+    print(f"  {title}")
+    print("-" * 75)
+
+
+# ==========================================
 # NETWORK HELPERS
 # ==========================================
 
 def recv_exact(connection, size):
-    """Receive exactly the requested number of bytes."""
 
     data = bytearray()
 
@@ -54,7 +72,6 @@ def recv_exact(connection, size):
 
 
 def receive_message(connection):
-    """Receive a length-prefixed JSON message."""
 
     raw_length = recv_exact(connection, 4)
 
@@ -69,7 +86,6 @@ def receive_message(connection):
 
 
 def send_response(connection, response):
-    """Send a length-prefixed JSON response."""
 
     response_data = json.dumps(response).encode("utf-8")
 
@@ -85,7 +101,6 @@ def send_response(connection, response):
 # ==========================================
 
 def process_image(image_bytes, model):
-    """Decode and process an image without saving it."""
 
     image_array = np.frombuffer(
         image_bytes,
@@ -113,7 +128,7 @@ def process_image(image_bytes, model):
 
     people_count = len(results[0].boxes)
 
-    return people_count, processing_time
+    return people_count, processing_time, frame.shape
 
 
 # ==========================================
@@ -124,18 +139,28 @@ def handle_client(connection, address, model, model_lock):
 
     client_address = f"{address[0]}:{address[1]}"
 
+    print(
+        f"\n[CLIENT CONNECTED] {client_address}",
+        flush=True
+    )
+
     try:
 
         while not stop_event.is_set():
 
-            # Receive image metadata.
+            # Receive metadata.
             metadata = receive_message(connection)
 
             if not isinstance(metadata, dict):
                 raise ValueError("Invalid metadata format.")
 
+            camera_id = metadata.get("camera_id")
             image_name = metadata.get("image_name")
             image_size = metadata.get("image_size")
+            capture_datetime = metadata.get("capture_datetime")
+
+            if not isinstance(camera_id, str) or not camera_id:
+                raise ValueError("Invalid camera ID.")
 
             if not isinstance(image_name, str) or not image_name:
                 raise ValueError("Invalid image name.")
@@ -147,22 +172,23 @@ def handle_client(connection, address, model, model_lock):
             ):
                 raise ValueError("Invalid image size.")
 
-            # Receive image bytes.
+            # Receive image.
             image_bytes = recv_exact(
                 connection,
                 image_size
             )
 
-            # Run YOLO.
+            # Process image with YOLO.
             with model_lock:
 
-                people_count, processing_time = process_image(
+                people_count, processing_time, resolution = process_image(
                     image_bytes,
                     model
                 )
 
             # Prepare response.
             response = {
+                "camera_id": camera_id,
                 "image_name": image_name,
                 "people_count": people_count,
                 "processing_time_seconds": round(
@@ -173,11 +199,21 @@ def handle_client(connection, address, model, model_lock):
 
             send_response(connection, response)
 
-            # Display image processing result.
+            # Display result.
+            print_section("IMAGE PROCESSING RESULT")
+
+            print(f"  Camera ID       : {camera_id}")
+            print(f"  Image           : {image_name}")
+            print(f"  Capture Time    : {capture_datetime}")
             print(
-                f"[RESULT] {image_name} | "
-                f"People: {people_count} | "
-                f"YOLO: {processing_time:.3f}s",
+                f"  Resolution      : "
+                f"{resolution[1]}x{resolution[0]}"
+            )
+            print(f"  People Detected : {people_count}")
+            print(f"  YOLO Time       : {processing_time:.3f} seconds")
+            print(f"  Client Address  : {client_address}")
+            print(
+                "  Result Status   : SENT TO CLIENT",
                 flush=True
             )
 
@@ -188,7 +224,7 @@ def handle_client(connection, address, model, model_lock):
     except (ValueError, json.JSONDecodeError) as error:
 
         print(
-            f"[IMAGE ERROR] {client_address} | {error}",
+            f"\n[IMAGE ERROR] {client_address} | {error}",
             flush=True
         )
 
@@ -197,14 +233,14 @@ def handle_client(connection, address, model, model_lock):
         if not stop_event.is_set():
 
             print(
-                f"[IMAGE NETWORK ERROR] {client_address} | {error}",
+                f"\n[IMAGE NETWORK ERROR] {client_address} | {error}",
                 flush=True
             )
 
     except Exception as error:
 
         print(
-            f"[IMAGE PROCESSING ERROR] {client_address} | {error}",
+            f"\n[IMAGE PROCESSING ERROR] {client_address} | {error}",
             flush=True
         )
 
@@ -220,12 +256,7 @@ def handle_client(connection, address, model, model_lock):
         if not stop_event.is_set():
 
             print(
-                f"[CLIENT DISCONNECTED] {client_address}",
-                flush=True
-            )
-
-            print(
-                "[STATUS] Waiting for the next client...",
+                f"\n[CLIENT DISCONNECTED] {client_address}",
                 flush=True
             )
 
@@ -235,10 +266,6 @@ def handle_client(connection, address, model, model_lock):
 # ==========================================
 
 def handle_monitor_client(connection, address):
-    """
-    Run resource monitoring in the background.
-    No periodic monitoring messages are printed.
-    """
 
     monitor = ResourceMonitor(connection, interval=3.0)
 
@@ -249,9 +276,10 @@ def handle_monitor_client(connection, address):
         if monitor.thread is not None:
             monitor.thread.join()
 
-    except Exception:
+    except Exception as error:
 
-        pass
+        if not stop_event.is_set():
+            print(f"[MONITOR ERROR] {error}", flush=True)
 
     finally:
 
@@ -275,6 +303,11 @@ def monitor_server(monitor_socket):
                 connection.close()
                 break
 
+            print(
+                f"[MONITOR CONNECTED] {address[0]}:{address[1]}",
+                flush=True
+            )
+
             monitor_thread = threading.Thread(
                 target=handle_monitor_client,
                 args=(connection, address),
@@ -287,7 +320,7 @@ def monitor_server(monitor_socket):
         except OSError:
 
             if not stop_event.is_set():
-                print("[SERVER ERROR] Monitoring socket error.")
+                print("[MONITOR SERVER ERROR] Socket error.")
 
             break
 
@@ -322,27 +355,30 @@ def create_server_socket(port):
 
 def main():
 
-    print("=" * 55)
-    print("          SMART LIGHTING SYSTEM")
-    print("              CLOUD SERVER")
-    print("=" * 55)
+    global stop_event
+
+    stop_event.clear()
+
+    print_banner()
 
     image_server = None
     monitor_listener = None
 
-    # ======================================
-    # LOAD YOLO MODEL
-    # ======================================
-
-    print("[STARTUP] Loading YOLO model...")
-
-    model = YOLO(str(MODEL_PATH))
-
-    print("[READY] YOLO model loaded successfully.")
-
-    model_lock = threading.Lock()
-
     try:
+
+        # ==================================
+        # LOAD YOLO
+        # ==================================
+
+        print_section("MODEL INITIALIZATION")
+
+        print("[STARTUP] Loading YOLO model...")
+
+        model = YOLO(str(MODEL_PATH))
+
+        print("[READY] YOLO model loaded successfully.")
+
+        model_lock = threading.Lock()
 
         # ==================================
         # START IMAGE SERVER
@@ -350,10 +386,9 @@ def main():
 
         image_server = create_server_socket(SERVER_PORT)
 
-        print(
-            f"[IMAGE LISTENING] "
-            f"{SERVER_BIND_HOST}:{SERVER_PORT}"
-        )
+        print_section("NETWORK CONFIGURATION")
+
+        print(f"[IMAGE SERVER]   {SERVER_BIND_HOST}:{SERVER_PORT}")
 
         # ==================================
         # START MONITOR SERVER
@@ -370,21 +405,20 @@ def main():
 
         monitor_thread.start()
 
-        print(
-            f"[MONITOR LISTENING] "
-            f"{SERVER_BIND_HOST}:{MONITOR_PORT}"
-        )
+        print(f"[MONITOR SERVER] {SERVER_BIND_HOST}:{MONITOR_PORT}")
 
         # ==================================
-        # SERVER STATUS
+        # SERVER READY
         # ==================================
 
+        print_section("SERVER STATUS")
+
+        print("[READY] Cloud server is running.")
         print("[STATUS] Waiting for client connections...")
         print("[INFO] Press CTRL+C to stop the server.")
-        print("-" * 55)
 
         # ==================================
-        # ACCEPT IMAGE CLIENTS
+        # ACCEPT CLIENTS
         # ==================================
 
         while not stop_event.is_set():
@@ -394,11 +428,6 @@ def main():
             if stop_event.is_set():
                 connection.close()
                 break
-
-            print(
-                f"[CLIENT CONNECTED] {address[0]}:{address[1]}",
-                flush=True
-            )
 
             client_thread = threading.Thread(
                 target=handle_client,
@@ -421,7 +450,7 @@ def main():
     except OSError as error:
 
         if not stop_event.is_set():
-            print(f"[SERVER ERROR] {error}")
+            print(f"\n[SERVER ERROR] {error}")
 
     finally:
 
@@ -433,8 +462,10 @@ def main():
         if monitor_listener is not None:
             monitor_listener.close()
 
+        print("\n" + "=" * 75)
         print("[SHUTDOWN] Server sockets closed.")
         print("[SHUTDOWN] Cloud server stopped.")
+        print("=" * 75)
 
 
 if __name__ == "__main__":
