@@ -51,11 +51,29 @@ MONITOR_CSV_FIELDS = [
 
 
 # ==========================================
+# TERMINAL DISPLAY
+# ==========================================
+
+def print_banner():
+
+    print("\n" + "=" * 75)
+    print("                    SMART LIGHTING SYSTEM")
+    print("                         CLOUD CLIENT")
+    print("=" * 75)
+
+
+def print_section(title):
+
+    print("\n" + "-" * 75)
+    print(f"  {title}")
+    print("-" * 75)
+
+
+# ==========================================
 # NETWORK HELPERS
 # ==========================================
 
 def recv_exact(connection, size):
-    """Receive exactly the requested number of bytes."""
 
     data = bytearray()
 
@@ -72,7 +90,6 @@ def recv_exact(connection, size):
 
 
 def receive_response(connection):
-    """Receive a length-prefixed JSON response."""
 
     raw_length = recv_exact(connection, 4)
 
@@ -100,12 +117,9 @@ class SLSClient:
         self.host = host
         self.port = port
 
-        # Image processing connection.
         self.connection = None
 
-        # Resource monitoring connection.
         self.monitor_connection = None
-
         self.monitor_thread = None
         self.monitor_stop_event = threading.Event()
 
@@ -116,26 +130,25 @@ class SLSClient:
     # ======================================
 
     def connect(self):
-        """Connect to the image processing server."""
 
-        print(
-            f"[CONNECTING] Image server: "
-            f"{self.host}:{self.port}"
-        )
+        print_section("AZURE CONNECTION")
+
+        print(f"[CONNECTING] {self.host}:{self.port}")
 
         self.connection = socket.create_connection(
             (self.host, self.port),
             timeout=15
         )
 
-        # Allow sufficient time for YOLO processing.
         self.connection.settimeout(120)
 
-        print("[CONNECTED] Image server connection established.")
+        print("[CONNECTED] Image processing server.")
 
         try:
 
             self.connect_monitor()
+
+            print("[CONNECTED] Resource monitoring server.")
 
         except Exception:
 
@@ -149,17 +162,14 @@ class SLSClient:
     # ======================================
 
     def connect_monitor(self):
-        """Connect to the cloud resource monitoring server."""
 
         self.monitor_connection = socket.create_connection(
             (self.host, MONITOR_PORT),
             timeout=15
         )
 
-        # The monitor sends data periodically.
         self.monitor_connection.settimeout(2)
 
-        # Start the background receiver.
         self.monitor_stop_event.clear()
 
         self.monitor_thread = threading.Thread(
@@ -175,7 +185,6 @@ class SLSClient:
     # ======================================
 
     def save_monitor_data(self, measurement):
-        """Append one cloud resource measurement to CSV."""
 
         MONITOR_CSV_PATH.parent.mkdir(
             parents=True,
@@ -212,7 +221,6 @@ class SLSClient:
     # ======================================
 
     def receive_monitor_data(self):
-        """Receive and save monitoring data silently."""
 
         buffer = b""
 
@@ -235,7 +243,6 @@ class SLSClient:
 
                 buffer += data
 
-                # Each measurement ends with a newline.
                 while b"\n" in buffer:
 
                     line, buffer = buffer.split(b"\n", 1)
@@ -249,33 +256,33 @@ class SLSClient:
                             line.decode("utf-8")
                         )
 
-                        if not isinstance(measurement, dict):
-                            continue
+                        if isinstance(measurement, dict):
+                            self.save_monitor_data(measurement)
 
-                        # Save measurements without terminal output.
-                        self.save_monitor_data(measurement)
-
-                    except (json.JSONDecodeError, ValueError):
-                        continue
-
-                    except OSError:
+                    except (json.JSONDecodeError, ValueError, OSError):
                         continue
 
         except (ConnectionError, OSError):
 
-            pass
+            if not self.monitor_stop_event.is_set():
+                print("[MONITOR WARNING] Monitoring connection interrupted.")
 
     # ======================================
     # PROCESS FRAME
     # ======================================
 
-    def process_frame(self, frame, image_name, capture_datetime):
-        """Encode, send, and receive the result of one frame."""
+    def process_frame(
+        self,
+        frame,
+        image_name,
+        capture_datetime,
+        camera_id="camera_01"
+    ):
 
         if self.connection is None:
             raise ConnectionError("Client is not connected.")
 
-        # Encode image in memory as JPEG.
+        # Encode image.
         success, encoded_image = cv2.imencode(
             ".jpg",
             frame,
@@ -295,6 +302,7 @@ class SLSClient:
 
         # Prepare metadata.
         metadata = {
+            "camera_id": camera_id,
             "image_name": image_name,
             "capture_datetime": capture_datetime,
             "image_size": len(image_bytes)
@@ -305,30 +313,27 @@ class SLSClient:
         if len(metadata_bytes) > MAX_HEADER_SIZE:
             raise ValueError("Metadata is too large.")
 
-        # Measure network round-trip time.
+        # Send image and receive result.
         start_time = time.perf_counter()
 
-        # Send metadata length.
         self.connection.sendall(
             struct.pack("!I", len(metadata_bytes))
         )
 
-        # Send metadata.
         self.connection.sendall(metadata_bytes)
 
-        # Send JPEG bytes.
         self.connection.sendall(image_bytes)
 
-        # Receive server response.
         response = receive_response(self.connection)
 
         round_trip_time = time.perf_counter() - start_time
 
         # Validate response.
+        if response.get("camera_id") != camera_id:
+            raise ValueError("Response camera ID does not match.")
+
         if response.get("image_name") != image_name:
-            raise ValueError(
-                "Response image name does not match."
-            )
+            raise ValueError("Response image name does not match.")
 
         people_count = response.get("people_count")
         processing_time = response.get("processing_time_seconds")
@@ -338,21 +343,27 @@ class SLSClient:
             or isinstance(people_count, bool)
             or people_count < 0
         ):
-            raise ValueError(
-                "Invalid people count in response."
-            )
+            raise ValueError("Invalid people count in response.")
 
         if (
             not isinstance(processing_time, (int, float))
             or isinstance(processing_time, bool)
             or processing_time < 0
         ):
-            raise ValueError(
-                "Invalid processing time in response."
-            )
+            raise ValueError("Invalid processing time in response.")
 
-        # Return all numerical results.
+        # Display result.
+        print(
+            f"[PROCESSING COMPLETE] "
+            f"Camera: {camera_id} | "
+            f"People: {people_count} | "
+            f"YOLO: {processing_time:.3f}s | "
+            f"Round Trip: {round_trip_time:.3f}s",
+            flush=True
+        )
+
         return {
+            "camera_id": camera_id,
             "image_name": image_name,
             "capture_datetime": capture_datetime,
             "people_count": people_count,
@@ -365,31 +376,24 @@ class SLSClient:
     # ======================================
 
     def close(self):
-        """Close all connections and stop monitoring."""
 
         self.monitor_stop_event.set()
 
-        # Close monitoring connection.
         if self.monitor_connection is not None:
 
             try:
-                self.monitor_connection.shutdown(
-                    socket.SHUT_RDWR
-                )
-
+                self.monitor_connection.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
 
             self.monitor_connection.close()
             self.monitor_connection = None
 
-        # Wait for monitoring thread.
         if self.monitor_thread is not None:
 
             self.monitor_thread.join(timeout=3)
             self.monitor_thread = None
 
-        # Close image connection.
         if self.connection is not None:
 
             self.connection.close()
@@ -397,7 +401,7 @@ class SLSClient:
 
             print("[DISCONNECTED] Image server connection closed.")
 
-        print("[DISCONNECTED] Client connections closed.")
+        print("[DISCONNECTED] All client connections closed.")
 
 
 # ==========================================
@@ -406,14 +410,10 @@ class SLSClient:
 
 def main():
 
-    print("=" * 55)
-    print("          SMART LIGHTING SYSTEM")
-    print("              CLOUD CLIENT")
-    print("=" * 55)
+    print_banner()
 
     client = SLSClient()
 
-    # Existing sample image used only for testing.
     project_dir = Path(__file__).resolve().parents[1]
 
     test_image_path = (
@@ -439,10 +439,11 @@ def main():
 
         image_name = "local_test.png"
 
-        print(f"[TEST] Image: {test_image_path.name}")
+        print_section("TEST IMAGE")
 
+        print(f"  Image      : {test_image_path.name}")
         print(
-            f"[TEST] Resolution: "
+            f"  Resolution : "
             f"{frame.shape[1]}x{frame.shape[0]}"
         )
 
@@ -451,25 +452,28 @@ def main():
         result = client.process_frame(
             frame=frame,
             image_name=image_name,
-            capture_datetime=capture_datetime
+            capture_datetime=capture_datetime,
+            camera_id="camera_test"
         )
 
-        print("-" * 55)
+        print_section("TEST SUMMARY")
 
+        print(f"  Camera       : {result['camera_id']}")
+        print(f"  People       : {result['people_count']}")
         print(
-            f"[RESULT] {result['capture_datetime']} | "
-            f"People: {result['people_count']} | "
-            f"YOLO: {result['processing_time_seconds']:.3f}s | "
-            f"Round trip: {result['round_trip_time_seconds']:.3f}s"
+            f"  YOLO Time    : "
+            f"{result['processing_time_seconds']:.3f}s"
+        )
+        print(
+            f"  Round Trip   : "
+            f"{result['round_trip_time_seconds']:.3f}s"
         )
 
-        print("-" * 55)
-
-        print("[SUCCESS] Client-server test completed.")
+        print("\n[SUCCESS] Client-server test completed.")
 
     except Exception as error:
 
-        print(f"[ERROR] {error}")
+        print(f"\n[ERROR] {error}")
 
     finally:
 
