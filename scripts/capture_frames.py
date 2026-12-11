@@ -1,92 +1,111 @@
-from datetime import datetime
-import time
 
-import cv2
+import threading
 
-from config.camera_config import (
-    SOURCE_TYPE,
-    CAPTURE_INTERVAL,
-)
-
-from camera_source import open_camera_stream
-from camera_screen import camera_screen
+from camera_manager import CameraManager
 from process_frames import FrameProcessor
+from config.camera_registry import CAMERAS
 
 
 # ==========================================
-# NETWORK CAMERA CAPTURE
-# YouTube / RTSP
+# TERMINAL COMMANDS
 # ==========================================
 
-def capture_network_camera(processor):
+def command_listener(camera_manager, shutdown_event):
 
-    cap = None
+    print("\n========== CAMERA CONTROLS ==========")
+    print("camera_01 OFF  -> Stop camera 01")
+    print("camera_01 ON   -> Start camera 01")
+    print("ALL OFF        -> Stop all cameras")
+    print("ALL ON         -> Start all cameras")
+    print("STATUS         -> Display camera status")
+    print("Q              -> Stop the entire system")
+    print("=====================================\n")
 
-    try:
+    while not shutdown_event.is_set():
 
-        cap = open_camera_stream()
+        try:
 
-        print("\n[INFO] Camera connected successfully.")
+            command = input("[SLS COMMAND] ").strip().upper()
 
-        ret, frame = cap.read()
+        except EOFError:
 
-        if not ret:
-            print("[ERROR] Unable to read video frame.")
-            return
+            shutdown_event.set()
+            break
 
-        height, width = frame.shape[:2]
+        if not command:
+            continue
 
-        print(f"[INFO] Video resolution: {width}x{height}")
-        print("[INFO] Capture started. Press Q to stop.\n")
+        parts = command.split()
 
-        next_capture_time = time.monotonic()
+        # ----------------------------------
+        # EXIT SYSTEM
+        # ----------------------------------
 
-        while True:
+        if command in {"Q", "QUIT", "EXIT"}:
 
-            current_time = time.monotonic()
+            print("[INFO] Shutdown requested.")
+            shutdown_event.set()
+            break
 
-            if current_time >= next_capture_time:
+        # ----------------------------------
+        # DISPLAY STATUS
+        # ----------------------------------
 
-                capture_datetime = datetime.now()
+        elif command == "STATUS":
 
-                processor.process_frame(
-                    frame,
-                    capture_datetime
-                )
+            camera_manager.show_status()
 
-                next_capture_time = (
-                    time.monotonic() + CAPTURE_INTERVAL
-                )
+        # ----------------------------------
+        # STOP ALL CAMERAS
+        # ----------------------------------
 
-            cv2.imshow(
-                "SLS - Camera Stream",
-                frame
-            )
+        elif command == "ALL OFF":
 
-            if cv2.waitKey(1) & 0xFF == ord("q"):
+            print("[INFO] Stopping all cameras...")
 
-                print("\n[INFO] Capture stopped by user.")
-                break
+            for camera in CAMERAS:
+                camera_manager.stop_camera(camera["camera_id"])
 
-            ret, frame = cap.read()
+            print("[INFO] All cameras stopped.")
 
-            if not ret:
+        # ----------------------------------
+        # START ALL CAMERAS
+        # ----------------------------------
 
-                print("\n[ERROR] Unable to read video frame.")
-                break
+        elif command == "ALL ON":
 
-    except KeyboardInterrupt:
+            print("[INFO] Starting all cameras...")
 
-        print("\n[INFO] Capture interrupted by user.")
+            for camera in CAMERAS:
+                camera_manager.start_camera(camera["camera_id"])
 
-    finally:
+            print("[INFO] Start command sent to all cameras.")
 
-        if cap is not None:
-            cap.release()
+        # ----------------------------------
+        # INDIVIDUAL CAMERA CONTROL
+        # ----------------------------------
 
-        cv2.destroyAllWindows()
+        elif len(parts) == 2:
 
-        print("[INFO] Video connection closed.")
+            camera_id = parts[0]
+            action = parts[1]
+
+            if action == "OFF":
+
+                camera_manager.stop_camera(camera_id)
+
+            elif action == "ON":
+
+                camera_manager.start_camera(camera_id)
+
+            else:
+
+                print("[ERROR] Invalid action. Use ON or OFF.")
+
+        else:
+
+            print("[ERROR] Invalid command.")
+            print("[INFO] Example: camera_01 OFF")
 
 
 # ==========================================
@@ -95,45 +114,97 @@ def capture_network_camera(processor):
 
 def main():
 
-    print("===================================")
-    print("       SMART LIGHTING SYSTEM")
-    print("===================================")
+    print("================================================")
+    print("             SMART LIGHTING SYSTEM")
+    print("           MULTI-CAMERA PROCESSING")
+    print("================================================")
 
-    print(f"[INFO] Selected source : {SOURCE_TYPE.upper()}")
-    print(f"[INFO] Capture interval: {CAPTURE_INTERVAL} seconds")
+    print(f"[INFO] Configured cameras: {len(CAMERAS)}")
 
+    camera_manager = None
     processor = None
+
+    shutdown_event = threading.Event()
 
     try:
 
+        # ----------------------------------
+        # INITIALIZE AZURE CLIENT
+        # ----------------------------------
+
         processor = FrameProcessor()
 
-        if SOURCE_TYPE == "screen":
+        # ----------------------------------
+        # INITIALIZE CAMERA MANAGER
+        # ----------------------------------
 
-            camera_screen(
-                processor=processor,
-                capture_interval=CAPTURE_INTERVAL,
+        camera_manager = CameraManager()
+
+        # ----------------------------------
+        # START CAMERA CAPTURE
+        # ----------------------------------
+
+        camera_manager.start()
+
+        # ----------------------------------
+        # START COMMAND LISTENER
+        # ----------------------------------
+
+        command_thread = threading.Thread(
+            target=command_listener,
+            args=(camera_manager, shutdown_event),
+            daemon=True,
+            name="SLS-Command-Listener"
+        )
+
+        command_thread.start()
+
+        print("\n[READY] Multi-camera system is running.")
+        print("[INFO] YOLO processing is handled sequentially.")
+        print("[INFO] Enter Q to stop the entire system.\n")
+
+        # ----------------------------------
+        # CENTRAL FRAME PROCESSING LOOP
+        # ----------------------------------
+
+        while not shutdown_event.is_set():
+
+            frame_data = camera_manager.get_frame(timeout=1)
+
+            if frame_data is None:
+                continue
+
+            camera_id, frame, capture_datetime = frame_data
+
+            # Only this main thread communicates with Azure.
+            processor.process_frame(
+                camera_id=camera_id,
+                frame=frame,
+                capture_datetime=capture_datetime
             )
 
-        elif SOURCE_TYPE in {"youtube", "rtsp"}:
+    except KeyboardInterrupt:
 
-            capture_network_camera(processor)
+        print("\n[INFO] Interrupted by user.")
 
-        else:
+    except Exception as error:
 
-            raise ValueError(
-                f"[ERROR] Unsupported source: {SOURCE_TYPE}"
-            )
+        print(f"\n[ERROR] System failure: {error}")
 
     finally:
+
+        shutdown_event.set()
+
+        if camera_manager is not None:
+            camera_manager.stop()
 
         if processor is not None:
             processor.close()
 
-        print("\n===================================")
-        print("       SESSION FINISHED")
-        print("===================================")
-        print("Results saved in: results/people_count.csv")
+        print("\n================================================")
+        print("               SESSION FINISHED")
+        print("================================================")
+        print("[INFO] Results: results/people_count.csv")
 
 
 # ==========================================
@@ -141,5 +212,4 @@ def main():
 # ==========================================
 
 if __name__ == "__main__":
-
     main()
