@@ -60,13 +60,9 @@ def processing_worker():
 
     try:
 
-        camera_log("[INFO] Initializing Azure connection.")
-
         processor = FrameProcessor()
 
         connection_queue.put(("CONNECTED", None))
-
-        camera_log("[READY] Azure connection established.")
 
         while not shutdown_event.is_set():
 
@@ -89,7 +85,7 @@ def processing_worker():
     except Exception as error:
 
         if processor is None:
-            camera_log(f"[ERROR] Client initialization failed: {error}")
+            processing_log(f"[ERROR] Client initialization failed: {error}")
         else:
             processing_log(f"[ERROR] Frame processing failed: {error}")
 
@@ -100,10 +96,6 @@ def processing_worker():
         if processor is not None:
 
             processor.close()
-
-            camera_log("[INFO] Azure connection closed.")
-
-        camera_log("[INFO] Processing thread finished.")
 
 
 # ==========================================
@@ -211,6 +203,19 @@ def main():
         camera_terminal = CameraTerminal()
         camera_terminal.start()
 
+        processing_log("=" * 75)
+        processing_log("                    SMART LIGHTING SYSTEM")
+        processing_log("                         CLIENT SERVER")
+        processing_log("=" * 75)
+        processing_log("")
+        processing_log("[STARTUP] Initializing Smart Lighting System...")
+        processing_log("[STARTUP] Loading camera configurations...")
+        processing_log(
+            f"[READY] {len(CAMERAS)} cameras configured successfully."
+        )
+        processing_log("")
+        processing_log("-" * 55)
+
         camera_log(
             f"[INFO] Configured cameras: {len(CAMERAS)}"
         )
@@ -247,7 +252,7 @@ def main():
         root.after(200, refresh_events)
 
         camera_log("[INFO] Dashboard initialized.")
-        camera_log("[INFO] Waiting for Azure connection.")
+        camera_log("[INFO] Waiting for Azure server connections.")
 
         root.mainloop()
 
