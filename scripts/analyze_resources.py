@@ -15,6 +15,7 @@ RESULTS_DIR = PROJECT_DIR / "results"
 RESOURCE_FILE = RESULTS_DIR / "resource_usage.csv"
 PEOPLE_FILE = RESULTS_DIR / "people_count.csv"
 SUMMARY_FILE = RESULTS_DIR / "resource_summary.csv"
+SUMMARY_TEXT_FILE = RESULTS_DIR / "resource_summary.txt"
 
 
 # ==================================================
@@ -576,6 +577,115 @@ def build_summary(
 # SAVE SUMMARY
 # ==================================================
 
+def format_summary(summary_df):
+
+    section_names = [
+        "MONITORING OVERVIEW",
+        "AZURE PROCESS PERFORMANCE",
+        "SYSTEM RESOURCES",
+        "NETWORK PERFORMANCE",
+        "IMAGE PROCESSING PERFORMANCE",
+        "ADDITIONAL METRICS"
+    ]
+    sections = {section: [] for section in section_names}
+
+    system_metrics = {
+        "average_system_cpu_percent": "Average system CPU",
+        "maximum_system_cpu_percent": "Maximum system CPU",
+        "average_system_ram_percent": "Average system RAM usage",
+        "maximum_system_ram_percent": "Maximum system RAM usage",
+        "average_system_ram_mb": "Average system RAM",
+        "maximum_system_ram_mb": "Maximum system RAM"
+    }
+
+    network_metrics = {
+        "Total network received",
+        "Total network sent",
+        "Average download speed",
+        "Maximum download speed",
+        "Average upload speed",
+        "Maximum upload speed"
+    }
+
+    processing_metrics = {
+        "Successful processing requests",
+        "Average detected people",
+        "Average YOLO processing time",
+        "Maximum YOLO processing time",
+        "Minimum YOLO processing time",
+        "Average round trip time",
+        "Maximum round trip time",
+        "Minimum round trip time"
+    }
+
+    for row in summary_df.itertuples(index=False):
+        metric = str(row.metric)
+
+        if metric in {"Total resource measurements", "Resource monitoring duration"}:
+            section = "MONITORING OVERVIEW"
+        elif metric.endswith((
+            " average CPU",
+            " maximum CPU",
+            " average RAM",
+            " maximum RAM",
+            " minimum RAM"
+        )):
+            section = "AZURE PROCESS PERFORMANCE"
+        elif metric in system_metrics:
+            section = "SYSTEM RESOURCES"
+            metric = system_metrics[metric]
+        elif metric in network_metrics:
+            section = "NETWORK PERFORMANCE"
+        elif metric in processing_metrics:
+            section = "IMAGE PROCESSING PERFORMANCE"
+        else:
+            section = "ADDITIONAL METRICS"
+
+        if pd.isna(row.value):
+            formatted_value = "N/A"
+        else:
+            try:
+                numeric_value = float(row.value)
+            except (TypeError, ValueError):
+                formatted_value = str(row.value)
+            else:
+                if numeric_value.is_integer():
+                    formatted_value = str(int(numeric_value))
+                else:
+                    formatted_value = f"{numeric_value:.3f}".rstrip("0").rstrip(".")
+
+        unit = "" if pd.isna(row.unit) else str(row.unit).strip()
+        line = f"  {metric:<42} {formatted_value}"
+        if unit:
+            line += f" {unit}"
+
+        sections[section].append(line)
+
+        if not pd.isna(row.note) and str(row.note).strip():
+            sections[section].append(f"    Note: {str(row.note).strip()}")
+
+    report_lines = [
+        "=" * 79,
+        "SMART LIGHTING SYSTEM - RESOURCE SUMMARY",
+        "=" * 79
+    ]
+
+    for section in section_names:
+        if not sections[section]:
+            continue
+
+        report_lines.extend([
+            "",
+            "-" * 79,
+            section,
+            "-" * 79,
+            *sections[section]
+        ])
+
+    report_lines.extend(["", "=" * 79])
+    return "\n".join(report_lines)
+
+
 def save_summary(summary_df):
 
     RESULTS_DIR.mkdir(
@@ -588,6 +698,17 @@ def save_summary(summary_df):
         index=False,
         encoding="utf-8"
     )
+
+    report = format_summary(summary_df)
+    SUMMARY_TEXT_FILE.write_text(
+        report + "\n",
+        encoding="utf-8"
+    )
+
+    print("\n[SUMMARY] Resource analysis summary:")
+    print(report)
+    print(f"\n[SAVED] Summary CSV: {SUMMARY_FILE}")
+    print(f"[SAVED] Summary TXT: {SUMMARY_TEXT_FILE}")
 
 
 # ==================================================
@@ -676,6 +797,137 @@ def draw_bar_chart(canvas, title, labels, values, color):
         )
 
 
+class DarkScrollbar(tk.Canvas):
+
+    def __init__(self, master, command):
+        super().__init__(
+            master,
+            width=18,
+            bg=BG,
+            highlightthickness=0,
+            borderwidth=0
+        )
+        self.command = command
+        self.first = 0.0
+        self.last = 1.0
+        self.thumb_top = 0.0
+        self.thumb_bottom = 0.0
+        self.drag_offset = None
+        self.thumb_color = "#6E7681"
+
+        self.bind("<Configure>", self._draw)
+        self.bind("<Button-1>", self._on_click)
+        self.bind("<B1-Motion>", self._on_drag)
+        self.bind("<ButtonRelease-1>", self._on_release)
+        self.bind("<Enter>", self._on_enter)
+        self.bind("<Leave>", self._on_leave)
+
+    def set(self, first, last):
+        self.first = float(first)
+        self.last = float(last)
+        self._draw()
+
+    def _draw_pill(self, x, top, bottom, width, color):
+        radius = min(width / 2, (bottom - top) / 2)
+        self.create_oval(
+            x,
+            top,
+            x + width,
+            top + radius * 2,
+            fill=color,
+            outline=""
+        )
+        self.create_rectangle(
+            x,
+            top + radius,
+            x + width,
+            bottom - radius,
+            fill=color,
+            outline=""
+        )
+        self.create_oval(
+            x,
+            bottom - radius * 2,
+            x + width,
+            bottom,
+            fill=color,
+            outline=""
+        )
+
+    def _draw(self, _event=None):
+        self.delete("all")
+
+        height = self.winfo_height()
+        width = self.winfo_width()
+        if height <= 2 or width <= 2:
+            return
+
+        track_top = 5
+        track_bottom = height - 5
+        track_height = max(track_bottom - track_top, 1)
+        thumb_height = max(
+            track_height * (self.last - self.first),
+            34
+        )
+        thumb_height = min(thumb_height, track_height)
+        max_thumb_top = track_bottom - thumb_height
+        self.thumb_top = min(
+            max(track_top + self.first * track_height, track_top),
+            max_thumb_top
+        )
+        self.thumb_bottom = self.thumb_top + thumb_height
+
+        track_width = 4
+        track_x = (width - track_width) / 2
+        thumb_width = 10
+        thumb_x = (width - thumb_width) / 2
+        self._draw_pill(
+            track_x,
+            track_top,
+            track_bottom,
+            track_width,
+            PANEL
+        )
+        self._draw_pill(
+            thumb_x,
+            self.thumb_top,
+            self.thumb_bottom,
+            thumb_width,
+            self.thumb_color
+        )
+
+    def _scroll_to(self, y):
+        height = self.winfo_height()
+        track_top = 5
+        track_height = max(height - 10, 1)
+        available = max(track_height - (self.thumb_bottom - self.thumb_top), 1)
+        top = min(max(y - self.drag_offset - track_top, 0), available)
+        self.command("moveto", top / available)
+
+    def _on_click(self, event):
+        if self.thumb_top <= event.y <= self.thumb_bottom:
+            self.drag_offset = event.y - self.thumb_top
+        else:
+            self.drag_offset = (self.thumb_bottom - self.thumb_top) / 2
+            self._scroll_to(event.y)
+
+    def _on_drag(self, event):
+        if self.drag_offset is not None:
+            self._scroll_to(event.y)
+
+    def _on_release(self, _event):
+        self.drag_offset = None
+
+    def _on_enter(self, _event):
+        self.thumb_color = MUTED
+        self._draw()
+
+    def _on_leave(self, _event):
+        if self.drag_offset is None:
+            self.thumb_color = "#6E7681"
+            self._draw()
+
+
 # ==================================================
 # DASHBOARD
 # ==================================================
@@ -712,24 +964,56 @@ class ResourceAnalysis:
 
     def build_interface(self):
 
+        style = ttk.Style(self.root)
+        style.theme_use("clam")
+        style.configure(
+            "SLS.Treeview",
+            background=BG,
+            foreground=TEXT,
+            fieldbackground=BG,
+            rowheight=36,
+            borderwidth=0,
+            bordercolor=BG,
+            lightcolor=BG,
+            darkcolor=BG,
+            relief="flat",
+            font=(FONT, 10)
+        )
+        style.map(
+            "SLS.Treeview",
+            background=[("selected", BLUE)],
+            foreground=[("selected", BG)]
+        )
+        style.configure(
+            "SLS.Treeview.Heading",
+            background=PANEL_LIGHT,
+            foreground=ORANGE,
+            font=(FONT, 9, "bold"),
+            padding=(10, 9),
+            relief="flat",
+            borderwidth=0,
+            bordercolor=PANEL_LIGHT,
+            lightcolor=PANEL_LIGHT,
+            darkcolor=PANEL_LIGHT
+        )
+        style.map(
+            "SLS.Treeview.Heading",
+            background=[("active", PANEL)],
+            foreground=[("active", TEXT)]
+        )
+
         container = tk.Frame(self.root, bg=BG)
         container.pack(fill="both", expand=True)
-
-        scrollbar = ttk.Scrollbar(
-            container,
-            orient="vertical"
-        )
-        scrollbar.pack(side="right", fill="y")
 
         canvas = tk.Canvas(
             container,
             bg=BG,
-            highlightthickness=0,
-            yscrollcommand=scrollbar.set
+            highlightthickness=0
         )
+        scrollbar = DarkScrollbar(container, command=canvas.yview)
+        scrollbar.pack(side="right", fill="y")
+        canvas.configure(yscrollcommand=scrollbar.set)
         canvas.pack(side="left", fill="both", expand=True)
-
-        scrollbar.config(command=canvas.yview)
 
         self.content = tk.Frame(canvas, bg=BG)
 
@@ -976,12 +1260,23 @@ class ResourceAnalysis:
             "duration"
         )
 
-        table = ttk.Treeview(
+        table_shell = tk.Frame(
             panel,
+            bg=PANEL_LIGHT,
+            padx=1,
+            pady=1
+        )
+        table_shell.pack(fill="x")
+
+        table = ttk.Treeview(
+            table_shell,
             columns=columns,
             show="headings",
-            height=max(2, len(self.process_summary))
+            height=max(2, min(len(self.process_summary), 6)),
+            style="SLS.Treeview"
         )
+        table.tag_configure("odd", background=PANEL)
+        table.tag_configure("even", background=BG)
 
         headings = {
             "process": ("Process", 160),
@@ -1000,10 +1295,10 @@ class ResourceAnalysis:
             table.column(
                 column,
                 width=width,
-                anchor="center"
+                anchor="w" if column == "process" else "center"
             )
 
-        for _, row in self.process_summary.iterrows():
+        for index, (_, row) in enumerate(self.process_summary.iterrows()):
 
             table.insert(
                 "",
@@ -1016,28 +1311,11 @@ class ResourceAnalysis:
                     f"{row['average_ram_mb']:.2f}",
                     f"{row['maximum_ram_mb']:.2f}",
                     f"{row['duration_seconds']:.2f}"
-                )
+                ),
+                tags=("odd" if index % 2 == 0 else "even",)
             )
 
         table.pack(fill="x")
-
-        style = ttk.Style()
-
-        style.configure(
-            "Treeview",
-            background=PANEL,
-            foreground=TEXT,
-            fieldbackground=PANEL,
-            rowheight=30,
-            font=(FONT, 9)
-        )
-
-        style.configure(
-            "Treeview.Heading",
-            background=PANEL_LIGHT,
-            foreground=TEXT,
-            font=(FONT, 9, "bold")
-        )
 
     # ----------------------------------------------
     # CHARTS
@@ -1125,7 +1403,10 @@ class ResourceAnalysis:
 
         tk.Label(
             footer,
-            text=f"Combined summary saved to: {SUMMARY_FILE}",
+            text=(
+                f"Summary CSV: {SUMMARY_FILE}\n"
+                f"Readable TXT: {SUMMARY_TEXT_FILE}"
+            ),
             bg=BG,
             fg=MUTED,
             font=(FONT, 8)
