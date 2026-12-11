@@ -14,6 +14,7 @@ RESULTS_DIR = PROJECT_DIR / "results"
 RESOURCE_FILE = RESULTS_DIR / "resource_usage.csv"
 PEOPLE_FILE = RESULTS_DIR / "people_count.csv"
 SUMMARY_FILE = RESULTS_DIR / "resource_summary.csv"
+SUMMARY_TEXT_FILE = RESULTS_DIR / "resource_summary.txt"
 
 
 # ==================================================
@@ -56,7 +57,12 @@ def load_csv(file_path, required_columns):
             f"Required file not found:\n{file_path}"
         )
 
-    df = pd.read_csv(file_path)
+    try:
+        df = pd.read_csv(file_path)
+    except pd.errors.EmptyDataError as error:
+        raise ValueError(
+            f"The file is empty:\n{file_path}"
+        ) from error
 
     if df.empty:
         raise ValueError(
@@ -269,6 +275,26 @@ def add_row(
         "note": note
 
     })
+
+
+def format_summary_value(row):
+
+    value = safe_value(row["value"])
+    unit = safe_value(row["unit"])
+    note = safe_value(row["note"])
+
+    if isinstance(value, (int, float)) and float(value).is_integer():
+        formatted_value = str(int(value))
+    else:
+        formatted_value = str(value)
+
+    if unit != "N/A" and str(unit):
+        formatted_value += f" {unit}"
+
+    if note != "N/A" and str(note):
+        formatted_value += f" ({note})"
+
+    return f"{row['metric']:<42} : {formatted_value}"
 
 
 # ==================================================
@@ -963,6 +989,15 @@ def save_summary(rows):
         encoding="utf-8-sig"
     )
 
+    with open(
+        SUMMARY_TEXT_FILE,
+        "w",
+        encoding="utf-8",
+        newline="\n"
+    ) as report_file:
+        report_file.write(format_summary(summary_df))
+        report_file.write("\n")
+
     return summary_df
 
 
@@ -970,12 +1005,14 @@ def save_summary(rows):
 # DISPLAY SUMMARY
 # ==================================================
 
-def display_summary(summary_df):
+def format_summary(summary_df):
 
-    print("\n" + "=" * 75)
-    print("             SMART LIGHTING SYSTEM")
-    print("              MULTI-CAMERA SUMMARY")
-    print("=" * 75)
+    lines = [
+        "=" * 75,
+        "                    SMART LIGHTING SYSTEM",
+        "                     MULTI-CAMERA SUMMARY",
+        "=" * 75,
+    ]
 
     sections = [
         ("CAMERA", "PER-CAMERA PERFORMANCE"),
@@ -992,9 +1029,12 @@ def display_summary(summary_df):
         if section_df.empty:
             continue
 
-        print("\n" + "-" * 75)
-        print(section_title)
-        print("-" * 75)
+        lines.extend([
+            "",
+            "-" * 75,
+            section_title,
+            "-" * 75,
+        ])
 
         if section_key == "CAMERA":
 
@@ -1004,26 +1044,27 @@ def display_summary(summary_df):
                     section_df["camera_id"] == camera_id
                 ]
 
-                print(f"\n[{camera_id}]")
+                lines.extend(["", f"[{camera_id}]"])
 
                 for _, row in camera_df.iterrows():
-
-                    print(
-                        f"{row['metric']:<42} "
-                        f"{row['value']} {row['unit']}"
-                    )
+                    lines.append(format_summary_value(row))
 
         else:
 
             for _, row in section_df.iterrows():
+                lines.append(format_summary_value(row))
 
-                print(
-                    f"{row['metric']:<42} "
-                    f"{row['value']} {row['unit']}"
-                )
+    lines.append("")
+    lines.append("=" * 75)
+    return "\n".join(lines)
 
-    print("\n" + "=" * 75)
-    print(f"[SAVED] Summary file: {SUMMARY_FILE}")
+
+def display_summary(summary_df):
+
+    print()
+    print(format_summary(summary_df))
+    print(f"[SAVED] CSV summary: {SUMMARY_FILE}")
+    print(f"[SAVED] Readable report: {SUMMARY_TEXT_FILE}")
     print("=" * 75 + "\n")
 
 
