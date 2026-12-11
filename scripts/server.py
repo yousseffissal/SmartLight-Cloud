@@ -4,8 +4,13 @@ import struct
 import json
 import time
 import threading
+import sys
 
 from pathlib import Path
+
+PROJECT_DIR = Path(__file__).resolve().parents[1]
+if str(PROJECT_DIR) not in sys.path:
+    sys.path.insert(0, str(PROJECT_DIR))
 
 import cv2
 import numpy as np
@@ -30,25 +35,34 @@ MAX_IMAGE_SIZE = 10 * 1024 * 1024
 MODEL_PATH = Path(__file__).resolve().parent / "yolov8n.pt"
 
 stop_event = threading.Event()
+server_output_lock = threading.RLock()
 
 
 # ==========================================
 # TERMINAL DISPLAY
 # ==========================================
 
+def server_print(*args, **kwargs):
+
+    with server_output_lock:
+        print(*args, **kwargs)
+
+
 def print_banner():
 
-    print("\n" + "=" * 75)
-    print("                    SMART LIGHTING SYSTEM")
-    print("                         CLOUD SERVER")
-    print("=" * 75)
+    with server_output_lock:
+        print("\n" + "=" * 75)
+        print("                    SMART LIGHTING SYSTEM")
+        print("                         CLOUD SERVER")
+        print("=" * 75)
 
 
 def print_section(title):
 
-    print("\n" + "-" * 75)
-    print(f"  {title}")
-    print("-" * 75)
+    with server_output_lock:
+        print("\n" + "-" * 75)
+        print(f"  {title}")
+        print("-" * 75)
 
 
 # ==========================================
@@ -139,7 +153,7 @@ def handle_client(connection, address, model, model_lock):
 
     client_address = f"{address[0]}:{address[1]}"
 
-    print(
+    server_print(
         f"\n[CLIENT CONNECTED] {client_address}",
         flush=True
     )
@@ -199,23 +213,25 @@ def handle_client(connection, address, model, model_lock):
 
             send_response(connection, response)
 
-            # Display result.
-            print_section("IMAGE PROCESSING RESULT")
+            # Keep each result block intact when multiple clients are connected.
+            with server_output_lock:
+                print_section("IMAGE PROCESSING RESULT")
 
-            print(f"  Camera ID       : {camera_id}")
-            print(f"  Image           : {image_name}")
-            print(f"  Capture Time    : {capture_datetime}")
-            print(
-                f"  Resolution      : "
-                f"{resolution[1]}x{resolution[0]}"
-            )
-            print(f"  People Detected : {people_count}")
-            print(f"  YOLO Time       : {processing_time:.3f} seconds")
-            print(f"  Client Address  : {client_address}")
-            print(
-                "  Result Status   : SENT TO CLIENT",
-                flush=True
-            )
+                print(f"  Camera ID       : {camera_id}")
+                print(f"  Image           : {image_name}")
+                print(f"  Capture Time    : {capture_datetime}")
+                print(
+                    f"  Resolution      : "
+                    f"{resolution[1]}x{resolution[0]}"
+                )
+                print(f"  People Detected : {people_count}")
+                print(f"  YOLO Time       : {processing_time:.3f} seconds")
+                print(f"  Client Address  : {client_address}")
+                print(
+                    "  Result Status   : SENT TO CLIENT",
+                    flush=True
+                )
+                print("-" * 75, flush=True)
 
     except (ConnectionError, ConnectionResetError):
 
@@ -223,7 +239,7 @@ def handle_client(connection, address, model, model_lock):
 
     except (ValueError, json.JSONDecodeError) as error:
 
-        print(
+        server_print(
             f"\n[IMAGE ERROR] {client_address} | {error}",
             flush=True
         )
@@ -232,14 +248,14 @@ def handle_client(connection, address, model, model_lock):
 
         if not stop_event.is_set():
 
-            print(
+            server_print(
                 f"\n[IMAGE NETWORK ERROR] {client_address} | {error}",
                 flush=True
             )
 
     except Exception as error:
 
-        print(
+        server_print(
             f"\n[IMAGE PROCESSING ERROR] {client_address} | {error}",
             flush=True
         )
@@ -255,7 +271,7 @@ def handle_client(connection, address, model, model_lock):
 
         if not stop_event.is_set():
 
-            print(
+            server_print(
                 f"\n[CLIENT DISCONNECTED] {client_address}",
                 flush=True
             )
@@ -279,7 +295,7 @@ def handle_monitor_client(connection, address):
     except Exception as error:
 
         if not stop_event.is_set():
-            print(f"[MONITOR ERROR] {error}", flush=True)
+            server_print(f"[MONITOR ERROR] {error}", flush=True)
 
     finally:
 
@@ -303,7 +319,7 @@ def monitor_server(monitor_socket):
                 connection.close()
                 break
 
-            print(
+            server_print(
                 f"[MONITOR CONNECTED] {address[0]}:{address[1]}",
                 flush=True
             )
@@ -320,7 +336,7 @@ def monitor_server(monitor_socket):
         except OSError:
 
             if not stop_event.is_set():
-                print("[MONITOR SERVER ERROR] Socket error.")
+                server_print("[MONITOR SERVER ERROR] Socket error.")
 
             break
 
@@ -372,11 +388,11 @@ def main():
 
         print_section("MODEL INITIALIZATION")
 
-        print("[STARTUP] Loading YOLO model...")
+        server_print("[STARTUP] Loading YOLO model...")
 
         model = YOLO(str(MODEL_PATH))
 
-        print("[READY] YOLO model loaded successfully.")
+        server_print("[READY] YOLO model loaded successfully.")
 
         model_lock = threading.Lock()
 
@@ -388,7 +404,7 @@ def main():
 
         print_section("NETWORK CONFIGURATION")
 
-        print(f"[IMAGE SERVER]   {SERVER_BIND_HOST}:{SERVER_PORT}")
+        server_print(f"[IMAGE SERVER]   {SERVER_BIND_HOST}:{SERVER_PORT}")
 
         # ==================================
         # START MONITOR SERVER
@@ -405,7 +421,7 @@ def main():
 
         monitor_thread.start()
 
-        print(f"[MONITOR SERVER] {SERVER_BIND_HOST}:{MONITOR_PORT}")
+        server_print(f"[MONITOR SERVER] {SERVER_BIND_HOST}:{MONITOR_PORT}")
 
         # ==================================
         # SERVER READY
@@ -413,9 +429,10 @@ def main():
 
         print_section("SERVER STATUS")
 
-        print("[READY] Cloud server is running.")
-        print("[STATUS] Waiting for client connections...")
-        print("[INFO] Press CTRL+C to stop the server.")
+        server_print("[READY] Cloud server is running.")
+        server_print("[INFO] Waiting for client connections...")
+        server_print("-" * 75)
+        server_print("[INFO] Press CTRL+C to stop the server.")
 
         # ==================================
         # ACCEPT CLIENTS
@@ -445,12 +462,12 @@ def main():
 
     except KeyboardInterrupt:
 
-        print("\n[SHUTDOWN] Server stopped by user.")
+        server_print("\n[SHUTDOWN] Server stopped by user.")
 
     except OSError as error:
 
         if not stop_event.is_set():
-            print(f"\n[SERVER ERROR] {error}")
+            server_print(f"\n[SERVER ERROR] {error}")
 
     finally:
 
@@ -462,10 +479,11 @@ def main():
         if monitor_listener is not None:
             monitor_listener.close()
 
-        print("\n" + "=" * 75)
-        print("[SHUTDOWN] Server sockets closed.")
-        print("[SHUTDOWN] Cloud server stopped.")
-        print("=" * 75)
+        with server_output_lock:
+            print("\n" + "=" * 75)
+            print("[SHUTDOWN] Server sockets closed.")
+            print("[SHUTDOWN] Cloud server stopped.")
+            print("=" * 75)
 
 
 if __name__ == "__main__":
