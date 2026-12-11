@@ -484,6 +484,11 @@ class CameraManager:
                 "UNKNOWN"
             )
 
+    def get_statuses(self):
+
+        with self.lock:
+            return self.camera_status.copy()
+
     # ==========================================
     # DISPLAY CAMERA STATUS
     # ==========================================
