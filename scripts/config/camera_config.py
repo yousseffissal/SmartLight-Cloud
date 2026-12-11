@@ -52,3 +52,21 @@ CAPTURE_INTERVAL = int(
 
 if CAPTURE_INTERVAL <= 0:
     raise ValueError("[ERROR] CAPTURE_INTERVAL must be positive.")
+
+# ==========================================
+# CAMERA COUNT
+# ==========================================
+
+try:
+    CAMERA_COUNT = int(
+        os.getenv("CAMERA_COUNT", "9")
+    )
+except ValueError:
+    raise ValueError(
+        "[ERROR] CAMERA_COUNT must be a valid integer."
+    )
+
+if CAMERA_COUNT < 1:
+    raise ValueError(
+        "[ERROR] CAMERA_COUNT must be at least 1."
+    )
