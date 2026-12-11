@@ -1,6 +1,5 @@
+
 from pathlib import Path
-import tkinter as tk
-from tkinter import ttk, messagebox
 
 import pandas as pd
 
@@ -15,24 +14,6 @@ RESULTS_DIR = PROJECT_DIR / "results"
 RESOURCE_FILE = RESULTS_DIR / "resource_usage.csv"
 PEOPLE_FILE = RESULTS_DIR / "people_count.csv"
 SUMMARY_FILE = RESULTS_DIR / "resource_summary.csv"
-
-
-# ==================================================
-# COLORS
-# ==================================================
-
-BG = "#0D1117"
-PANEL = "#161B22"
-PANEL_LIGHT = "#21262D"
-
-TEXT = "#E6EDF3"
-MUTED = "#8B949E"
-
-ORANGE = "#F59E0B"
-GREEN = "#3FB950"
-BLUE = "#58A6FF"
-
-FONT = "Segoe UI"
 
 
 # ==================================================
@@ -65,7 +46,7 @@ PEOPLE_COLUMNS = [
 
 
 # ==================================================
-# LOAD DATA
+# GENERAL HELPERS
 # ==================================================
 
 def load_csv(file_path, required_columns):
@@ -89,34 +70,75 @@ def load_csv(file_path, required_columns):
 
     if missing:
         raise ValueError(
-            f"Missing columns in {file_path.name}:\n{missing}"
+            f"Missing columns in {file_path.name}: {missing}"
         )
 
     return df
 
 
-def load_data():
+def clean_numeric_columns(df, columns):
 
-    resource_df = load_csv(
+    for column in columns:
+
+        df[column] = pd.to_numeric(
+            df[column],
+            errors="coerce"
+        )
+
+    return df
+
+
+def calculate_statistics(series):
+
+    series = pd.to_numeric(
+        series,
+        errors="coerce"
+    ).dropna()
+
+    if series.empty:
+
+        return {
+            "average": None,
+            "maximum": None,
+            "minimum": None
+        }
+
+    return {
+        "average": round(float(series.mean()), 3),
+        "maximum": round(float(series.max()), 3),
+        "minimum": round(float(series.min()), 3)
+    }
+
+
+def safe_value(value):
+
+    if value is None:
+        return "N/A"
+
+    try:
+
+        if pd.isna(value):
+            return "N/A"
+
+    except (TypeError, ValueError):
+        pass
+
+    if isinstance(value, (int, float)):
+        return round(float(value), 3)
+
+    return value
+
+
+# ==================================================
+# LOAD AND CLEAN RESOURCE DATA
+# ==================================================
+
+def prepare_resource_data():
+
+    df = load_csv(
         RESOURCE_FILE,
         RESOURCE_COLUMNS
     )
-
-    people_df = load_csv(
-        PEOPLE_FILE,
-        PEOPLE_COLUMNS
-    )
-
-    return resource_df, people_df
-
-
-# ==================================================
-# CLEAN DATA
-# ==================================================
-
-def clean_resource_data(df):
-
-    df = df.copy()
 
     numeric_columns = [
         "pid",
@@ -132,23 +154,24 @@ def clean_resource_data(df):
         "elapsed_seconds"
     ]
 
-    for column in numeric_columns:
-        df[column] = pd.to_numeric(
-            df[column],
-            errors="coerce"
-        )
+    df = clean_numeric_columns(
+        df,
+        numeric_columns
+    )
 
     df["timestamp"] = pd.to_datetime(
         df["timestamp"],
-        errors="coerce"
+        errors="coerce",
+        utc=True
     )
 
     df = df.dropna(
         subset=[
             "timestamp",
-            "process_name",
             "process_cpu_percent",
-            "process_ram_mb"
+            "process_ram_mb",
+            "system_cpu_percent",
+            "system_ram_mb"
         ]
     )
 
@@ -157,12 +180,26 @@ def clean_resource_data(df):
             "No valid resource measurements were found."
         )
 
-    return df
+    return df.sort_values("timestamp").reset_index(drop=True)
 
 
-def clean_people_data(df):
+# ==================================================
+# LOAD AND CLEAN PEOPLE DATA
+# ==================================================
 
-    df = df.copy()
+def prepare_people_data():
+
+    df = load_csv(
+        PEOPLE_FILE,
+        PEOPLE_COLUMNS
+    )
+
+    # Older single-camera records may not contain camera_id.
+    # In that case, they belong to the only configured camera.
+
+    if "camera_id" not in df.columns:
+
+        df["camera_id"] = "camera_01"
 
     numeric_columns = [
         "people_count",
@@ -170,1133 +207,899 @@ def clean_people_data(df):
         "round_trip_time_seconds"
     ]
 
-    for column in numeric_columns:
-        df[column] = pd.to_numeric(
-            df[column],
-            errors="coerce"
-        )
+    df = clean_numeric_columns(
+        df,
+        numeric_columns
+    )
 
     df["capture_datetime"] = pd.to_datetime(
         df["capture_datetime"],
-        errors="coerce"
+        errors="coerce",
+        utc=True
     )
 
     df = df.dropna(
         subset=[
+            "camera_id",
+            "capture_datetime",
             "people_count",
             "processing_time_seconds",
             "round_trip_time_seconds"
         ]
     )
 
-    return df
-
-
-# ==================================================
-# STATISTICS HELPER
-# ==================================================
-
-def calculate_statistics(series):
-
-    series = series.dropna()
-
-    if series.empty:
-        return {
-            "average": None,
-            "maximum": None,
-            "minimum": None
-        }
-
-    return {
-        "average": round(series.mean(), 2),
-        "maximum": round(series.max(), 2),
-        "minimum": round(series.min(), 2)
-    }
-
-
-# ==================================================
-# PROCESS ANALYSIS
-# ==================================================
-
-def analyze_processes(df):
-
-    summaries = []
-
-    for process_name, group in df.groupby("process_name"):
-
-        cpu = calculate_statistics(
-            group["process_cpu_percent"]
+    if df.empty:
+        raise ValueError(
+            "No valid image processing records were found."
         )
 
-        ram = calculate_statistics(
-            group["process_ram_mb"]
-        )
+    df["camera_id"] = df["camera_id"].astype(str)
 
-        summaries.append({
-            "process_name": process_name,
-            "number_of_samples": len(group),
-
-            "average_cpu_percent": cpu["average"],
-            "maximum_cpu_percent": cpu["maximum"],
-
-            "average_ram_mb": ram["average"],
-            "maximum_ram_mb": ram["maximum"],
-            "minimum_ram_mb": ram["minimum"],
-
-            "duration_seconds": round(
-                group["elapsed_seconds"].max(), 2
-            )
-        })
-
-    return pd.DataFrame(summaries)
+    return df.sort_values(
+        "capture_datetime"
+    ).reset_index(drop=True)
 
 
 # ==================================================
-# SYSTEM ANALYSIS
+# SUMMARY ROW HELPER
 # ==================================================
 
-def analyze_system(df):
+def add_row(
+    rows,
+    section,
+    camera_id,
+    metric,
+    value,
+    unit="",
+    note=""
+):
 
-    cpu = calculate_statistics(
-        df["system_cpu_percent"]
+    rows.append({
+
+        "section": section,
+
+        "camera_id": camera_id,
+
+        "metric": metric,
+
+        "value": safe_value(value),
+
+        "unit": unit,
+
+        "note": note
+
+    })
+
+
+# ==================================================
+# CAMERA PERFORMANCE ANALYSIS
+# ==================================================
+
+def analyze_camera(camera_id, group, rows):
+
+    group = group.sort_values(
+        "capture_datetime"
+    ).copy()
+
+    frame_count = len(group)
+
+    people_stats = calculate_statistics(
+        group["people_count"]
     )
 
-    ram_percent = calculate_statistics(
-        df["system_ram_percent"]
+    processing_stats = calculate_statistics(
+        group["processing_time_seconds"]
     )
 
-    ram_mb = calculate_statistics(
-        df["system_ram_mb"]
+    round_trip_stats = calculate_statistics(
+        group["round_trip_time_seconds"]
     )
 
-    return {
-        "average_system_cpu_percent": cpu["average"],
-        "maximum_system_cpu_percent": cpu["maximum"],
+    start_time = group["capture_datetime"].min()
+    end_time = group["capture_datetime"].max()
 
-        "average_system_ram_percent": ram_percent["average"],
-        "maximum_system_ram_percent": ram_percent["maximum"],
+    duration_seconds = (
+        end_time - start_time
+    ).total_seconds()
 
-        "average_system_ram_mb": ram_mb["average"],
-        "maximum_system_ram_mb": ram_mb["maximum"]
-    }
+    if duration_seconds > 0:
+
+        frames_per_minute = (
+            frame_count / duration_seconds
+        ) * 60
+
+    else:
+        frames_per_minute = None
+
+    # ----------------------------------------------
+    # GENERAL CAMERA INFORMATION
+    # ----------------------------------------------
+
+    add_row(
+        rows,
+        "CAMERA",
+        camera_id,
+        "Processed frames",
+        frame_count,
+        "frames"
+    )
+
+    add_row(
+        rows,
+        "CAMERA",
+        camera_id,
+        "Total detected person instances",
+        group["people_count"].sum(),
+        "detections",
+        "Sum across processed frames; not unique individuals."
+    )
+
+    add_row(
+        rows,
+        "CAMERA",
+        camera_id,
+        "Average people per frame",
+        people_stats["average"],
+        "people"
+    )
+
+    add_row(
+        rows,
+        "CAMERA",
+        camera_id,
+        "Maximum people in one frame",
+        people_stats["maximum"],
+        "people"
+    )
+
+    add_row(
+        rows,
+        "CAMERA",
+        camera_id,
+        "Minimum people in one frame",
+        people_stats["minimum"],
+        "people"
+    )
+
+    # ----------------------------------------------
+    # YOLO PROCESSING TIME
+    # ----------------------------------------------
+
+    add_row(
+        rows,
+        "CAMERA",
+        camera_id,
+        "Average YOLO processing time",
+        processing_stats["average"],
+        "seconds"
+    )
+
+    add_row(
+        rows,
+        "CAMERA",
+        camera_id,
+        "Maximum YOLO processing time",
+        processing_stats["maximum"],
+        "seconds"
+    )
+
+    add_row(
+        rows,
+        "CAMERA",
+        camera_id,
+        "Minimum YOLO processing time",
+        processing_stats["minimum"],
+        "seconds"
+    )
+
+    # ----------------------------------------------
+    # CLIENT-SERVER PERFORMANCE
+    # ----------------------------------------------
+
+    add_row(
+        rows,
+        "CAMERA",
+        camera_id,
+        "Average round trip time",
+        round_trip_stats["average"],
+        "seconds"
+    )
+
+    add_row(
+        rows,
+        "CAMERA",
+        camera_id,
+        "Maximum round trip time",
+        round_trip_stats["maximum"],
+        "seconds"
+    )
+
+    add_row(
+        rows,
+        "CAMERA",
+        camera_id,
+        "Minimum round trip time",
+        round_trip_stats["minimum"],
+        "seconds"
+    )
+
+    # ----------------------------------------------
+    # CAMERA ACTIVITY
+    # ----------------------------------------------
+
+    add_row(
+        rows,
+        "CAMERA",
+        camera_id,
+        "Capture start",
+        start_time.isoformat(),
+        "datetime"
+    )
+
+    add_row(
+        rows,
+        "CAMERA",
+        camera_id,
+        "Capture end",
+        end_time.isoformat(),
+        "datetime"
+    )
+
+    add_row(
+        rows,
+        "CAMERA",
+        camera_id,
+        "Capture duration",
+        duration_seconds,
+        "seconds"
+    )
+
+    add_row(
+        rows,
+        "CAMERA",
+        camera_id,
+        "Processing throughput",
+        frames_per_minute,
+        "frames/minute"
+    )
+
+
+# ==================================================
+# OVERALL PROCESSING ANALYSIS
+# ==================================================
+
+def analyze_overall_processing(df, rows):
+
+    df = df.sort_values(
+        "capture_datetime"
+    ).copy()
+
+    frame_count = len(df)
+
+    camera_count = df["camera_id"].nunique()
+
+    people_stats = calculate_statistics(
+        df["people_count"]
+    )
+
+    processing_stats = calculate_statistics(
+        df["processing_time_seconds"]
+    )
+
+    round_trip_stats = calculate_statistics(
+        df["round_trip_time_seconds"]
+    )
+
+    start_time = df["capture_datetime"].min()
+    end_time = df["capture_datetime"].max()
+
+    duration_seconds = (
+        end_time - start_time
+    ).total_seconds()
+
+    if duration_seconds > 0:
+
+        frames_per_minute = (
+            frame_count / duration_seconds
+        ) * 60
+
+    else:
+        frames_per_minute = None
+
+    # ----------------------------------------------
+    # GENERAL INFORMATION
+    # ----------------------------------------------
+
+    add_row(
+        rows,
+        "OVERALL_PROCESSING",
+        "ALL",
+        "Number of active cameras with results",
+        camera_count,
+        "cameras"
+    )
+
+    add_row(
+        rows,
+        "OVERALL_PROCESSING",
+        "ALL",
+        "Total processed frames",
+        frame_count,
+        "frames"
+    )
+
+    add_row(
+        rows,
+        "OVERALL_PROCESSING",
+        "ALL",
+        "Total detected person instances",
+        df["people_count"].sum(),
+        "detections",
+        "Sum across frames; not unique individuals."
+    )
+
+    add_row(
+        rows,
+        "OVERALL_PROCESSING",
+        "ALL",
+        "Average people per frame",
+        people_stats["average"],
+        "people"
+    )
+
+    add_row(
+        rows,
+        "OVERALL_PROCESSING",
+        "ALL",
+        "Maximum people in one frame",
+        people_stats["maximum"],
+        "people"
+    )
+
+    # ----------------------------------------------
+    # PROCESSING TIME
+    # ----------------------------------------------
+
+    add_row(
+        rows,
+        "OVERALL_PROCESSING",
+        "ALL",
+        "Average YOLO processing time",
+        processing_stats["average"],
+        "seconds"
+    )
+
+    add_row(
+        rows,
+        "OVERALL_PROCESSING",
+        "ALL",
+        "Maximum YOLO processing time",
+        processing_stats["maximum"],
+        "seconds"
+    )
+
+    add_row(
+        rows,
+        "OVERALL_PROCESSING",
+        "ALL",
+        "Minimum YOLO processing time",
+        processing_stats["minimum"],
+        "seconds"
+    )
+
+    # ----------------------------------------------
+    # ROUND TRIP TIME
+    # ----------------------------------------------
+
+    add_row(
+        rows,
+        "OVERALL_PROCESSING",
+        "ALL",
+        "Average round trip time",
+        round_trip_stats["average"],
+        "seconds"
+    )
+
+    add_row(
+        rows,
+        "OVERALL_PROCESSING",
+        "ALL",
+        "Maximum round trip time",
+        round_trip_stats["maximum"],
+        "seconds"
+    )
+
+    add_row(
+        rows,
+        "OVERALL_PROCESSING",
+        "ALL",
+        "Minimum round trip time",
+        round_trip_stats["minimum"],
+        "seconds"
+    )
+
+    # ----------------------------------------------
+    # GLOBAL ACTIVITY
+    # ----------------------------------------------
+
+    add_row(
+        rows,
+        "OVERALL_PROCESSING",
+        "ALL",
+        "Processing start",
+        start_time.isoformat(),
+        "datetime"
+    )
+
+    add_row(
+        rows,
+        "OVERALL_PROCESSING",
+        "ALL",
+        "Processing end",
+        end_time.isoformat(),
+        "datetime"
+    )
+
+    add_row(
+        rows,
+        "OVERALL_PROCESSING",
+        "ALL",
+        "Total experiment duration",
+        duration_seconds,
+        "seconds"
+    )
+
+    add_row(
+        rows,
+        "OVERALL_PROCESSING",
+        "ALL",
+        "Overall processing throughput",
+        frames_per_minute,
+        "frames/minute"
+    )
 
 
 # ==================================================
 # NETWORK ANALYSIS
 # ==================================================
 
-def analyze_network(df):
+def calculate_network_total(series):
 
-    received = df["network_received_mb"].dropna()
-    sent = df["network_sent_mb"].dropna()
+    values = pd.to_numeric(
+        series,
+        errors="coerce"
+    ).dropna()
 
-    # These are cumulative VM network counters.
-    # Calculate the difference, not the sum of all samples.
+    if len(values) < 2:
+        return None
 
-    received_total = None
-    sent_total = None
+    differences = values.diff().dropna()
 
-    if len(received) >= 2:
-        difference = received.iloc[-1] - received.iloc[0]
+    # Network counters are cumulative.
+    # Ignore negative differences caused by counter resets.
 
-        if difference >= 0:
-            received_total = round(difference, 2)
+    positive_differences = differences[
+        differences >= 0
+    ]
 
-    if len(sent) >= 2:
-        difference = sent.iloc[-1] - sent.iloc[0]
-
-        if difference >= 0:
-            sent_total = round(difference, 2)
-
-    download = calculate_statistics(
-        df["download_speed_mbps"]
+    return round(
+        float(positive_differences.sum()),
+        3
     )
-
-    upload = calculate_statistics(
-        df["upload_speed_mbps"]
-    )
-
-    return {
-        "received_total_mb": received_total,
-        "sent_total_mb": sent_total,
-
-        "average_download_mbps": download["average"],
-        "maximum_download_mbps": download["maximum"],
-
-        "average_upload_mbps": upload["average"],
-        "maximum_upload_mbps": upload["maximum"]
-    }
 
 
 # ==================================================
-# PEOPLE PROCESSING ANALYSIS
+# OVERALL RESOURCE ANALYSIS
 # ==================================================
 
-def analyze_people(df):
+def analyze_overall_resources(df, rows):
 
-    if df.empty:
-        return {
-            "successful_requests": 0,
-            "average_people_count": None,
-            "average_processing_time": None,
-            "maximum_processing_time": None,
-            "minimum_processing_time": None,
-            "average_round_trip_time": None,
-            "maximum_round_trip_time": None,
-            "minimum_round_trip_time": None
-        }
+    df = df.sort_values(
+        "timestamp"
+    ).copy()
 
-    processing = calculate_statistics(
-        df["processing_time_seconds"]
-    )
+    # ----------------------------------------------
+    # GENERAL MONITORING INFORMATION
+    # ----------------------------------------------
 
-    round_trip = calculate_statistics(
-        df["round_trip_time_seconds"]
-    )
+    monitoring_duration = (
+        df["timestamp"].max() - df["timestamp"].min()
+    ).total_seconds()
 
-    return {
-        "successful_requests": len(df),
-
-        "average_people_count": round(
-            df["people_count"].mean(), 2
-        ),
-
-        "average_processing_time": processing["average"],
-        "maximum_processing_time": processing["maximum"],
-        "minimum_processing_time": processing["minimum"],
-
-        "average_round_trip_time": round_trip["average"],
-        "maximum_round_trip_time": round_trip["maximum"],
-        "minimum_round_trip_time": round_trip["minimum"]
-    }
-
-
-# ==================================================
-# BUILD COMBINED SUMMARY
-# ==================================================
-
-def build_summary(
-    resource_df,
-    people_df,
-    process_summary,
-    system_summary,
-    network_summary,
-    people_summary
-):
-
-    rows = []
-
-    def add(metric, value, unit="", note=""):
-
-        if value is None or pd.isna(value):
-            value = "N/A"
-
-        rows.append({
-            "metric": metric,
-            "value": value,
-            "unit": unit,
-            "note": note
-        })
-
-    # Resource measurements
-
-    add(
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
         "Total resource measurements",
-        len(resource_df),
+        len(df),
         "samples"
     )
 
-    add(
-        "Resource monitoring duration",
-        round(resource_df["elapsed_seconds"].max(), 2),
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
+        "Monitoring duration",
+        monitoring_duration,
         "seconds"
     )
 
-    # Process statistics
+    # ----------------------------------------------
+    # SLS PROCESS CPU
+    # ----------------------------------------------
 
-    for _, process in process_summary.iterrows():
+    process_cpu = calculate_statistics(
+        df["process_cpu_percent"]
+    )
 
-        prefix = str(process["process_name"])
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
+        "Average process CPU",
+        process_cpu["average"],
+        "%"
+    )
 
-        add(
-            f"{prefix} average CPU",
-            process["average_cpu_percent"],
-            "%"
-        )
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
+        "Maximum process CPU",
+        process_cpu["maximum"],
+        "%"
+    )
 
-        add(
-            f"{prefix} maximum CPU",
-            process["maximum_cpu_percent"],
-            "%"
-        )
+    # ----------------------------------------------
+    # SLS PROCESS RAM
+    # ----------------------------------------------
 
-        add(
-            f"{prefix} average RAM",
-            process["average_ram_mb"],
-            "MB"
-        )
+    process_ram = calculate_statistics(
+        df["process_ram_mb"]
+    )
 
-        add(
-            f"{prefix} maximum RAM",
-            process["maximum_ram_mb"],
-            "MB"
-        )
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
+        "Average process RAM",
+        process_ram["average"],
+        "MB"
+    )
 
-        add(
-            f"{prefix} minimum RAM",
-            process["minimum_ram_mb"],
-            "MB"
-        )
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
+        "Maximum process RAM",
+        process_ram["maximum"],
+        "MB"
+    )
 
-    # System statistics
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
+        "Minimum process RAM",
+        process_ram["minimum"],
+        "MB"
+    )
 
-    for metric, value in system_summary.items():
+    # ----------------------------------------------
+    # AZURE VM CPU
+    # ----------------------------------------------
 
-        unit = "%" if "percent" in metric else "MB"
+    system_cpu = calculate_statistics(
+        df["system_cpu_percent"]
+    )
 
-        add(metric, value, unit)
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
+        "Average system CPU",
+        system_cpu["average"],
+        "%"
+    )
 
-    # Network statistics
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
+        "Maximum system CPU",
+        system_cpu["maximum"],
+        "%"
+    )
 
-    add(
+    # ----------------------------------------------
+    # AZURE VM RAM
+    # ----------------------------------------------
+
+    system_ram = calculate_statistics(
+        df["system_ram_mb"]
+    )
+
+    system_ram_percent = calculate_statistics(
+        df["system_ram_percent"]
+    )
+
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
+        "Average system RAM",
+        system_ram["average"],
+        "MB"
+    )
+
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
+        "Maximum system RAM",
+        system_ram["maximum"],
+        "MB"
+    )
+
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
+        "Average system RAM usage",
+        system_ram_percent["average"],
+        "%"
+    )
+
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
+        "Maximum system RAM usage",
+        system_ram_percent["maximum"],
+        "%"
+    )
+
+    # ----------------------------------------------
+    # NETWORK TRAFFIC
+    # ----------------------------------------------
+
+    received_total = calculate_network_total(
+        df["network_received_mb"]
+    )
+
+    sent_total = calculate_network_total(
+        df["network_sent_mb"]
+    )
+
+    download_stats = calculate_statistics(
+        df["download_speed_mbps"]
+    )
+
+    upload_stats = calculate_statistics(
+        df["upload_speed_mbps"]
+    )
+
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
         "Total network received",
-        network_summary["received_total_mb"],
-        "MB",
-        "Difference between first and last cumulative VM counter."
+        received_total,
+        "MB"
     )
 
-    add(
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
         "Total network sent",
-        network_summary["sent_total_mb"],
-        "MB",
-        "Difference between first and last cumulative VM counter."
+        sent_total,
+        "MB"
     )
 
-    add(
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
         "Average download speed",
-        network_summary["average_download_mbps"],
+        download_stats["average"],
         "Mbps"
     )
 
-    add(
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
         "Maximum download speed",
-        network_summary["maximum_download_mbps"],
+        download_stats["maximum"],
         "Mbps"
     )
 
-    add(
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
         "Average upload speed",
-        network_summary["average_upload_mbps"],
+        upload_stats["average"],
         "Mbps"
     )
 
-    add(
+    add_row(
+        rows,
+        "OVERALL_RESOURCES",
+        "SERVER",
         "Maximum upload speed",
-        network_summary["maximum_upload_mbps"],
+        upload_stats["maximum"],
         "Mbps"
     )
-
-    # YOLO and client-server performance
-
-    add(
-        "Successful processing requests",
-        people_summary["successful_requests"],
-        "requests"
-    )
-
-    add(
-        "Average detected people",
-        people_summary["average_people_count"],
-        "people"
-    )
-
-    add(
-        "Average YOLO processing time",
-        people_summary["average_processing_time"],
-        "seconds"
-    )
-
-    add(
-        "Maximum YOLO processing time",
-        people_summary["maximum_processing_time"],
-        "seconds"
-    )
-
-    add(
-        "Minimum YOLO processing time",
-        people_summary["minimum_processing_time"],
-        "seconds"
-    )
-
-    add(
-        "Average round trip time",
-        people_summary["average_round_trip_time"],
-        "seconds"
-    )
-
-    add(
-        "Maximum round trip time",
-        people_summary["maximum_round_trip_time"],
-        "seconds"
-    )
-
-    add(
-        "Minimum round trip time",
-        people_summary["minimum_round_trip_time"],
-        "seconds"
-    )
-
-    # Metrics requiring additional data
-
-    add(
-        "Detection efficiency",
-        None,
-        "%",
-        "Cannot be calculated without the total number of attempted requests."
-    )
-
-    add(
-        "Azure monetary cost",
-        None,
-        "USD",
-        "Must be obtained from Azure Cost Management."
-    )
-
-    add(
-        "Detection accuracy",
-        None,
-        "%",
-        "Requires ground-truth annotations for comparison."
-    )
-
-    return pd.DataFrame(rows)
 
 
 # ==================================================
 # SAVE SUMMARY
 # ==================================================
 
-def save_summary(summary_df):
+def save_summary(rows):
 
     RESULTS_DIR.mkdir(
         parents=True,
         exist_ok=True
     )
 
+    summary_df = pd.DataFrame(
+        rows,
+        columns=[
+            "section",
+            "camera_id",
+            "metric",
+            "value",
+            "unit",
+            "note"
+        ]
+    )
+
     summary_df.to_csv(
         SUMMARY_FILE,
         index=False,
-        encoding="utf-8"
+        encoding="utf-8-sig"
     )
 
-
-# ==================================================
-# CHART
-# ==================================================
-
-def draw_bar_chart(canvas, title, labels, values, color):
-
-    canvas.delete("all")
-
-    width = canvas.winfo_width()
-    height = canvas.winfo_height()
-
-    if width < 100 or height < 100 or not values:
-        return
-
-    left, right, top, bottom = 48, 15, 35, 35
-
-    canvas.create_text(
-        left,
-        15,
-        text=title,
-        fill=TEXT,
-        font=(FONT, 10, "bold"),
-        anchor="w"
-    )
-
-    ymax = max(max(values) * 1.2, 1)
-
-    plot_width = width - left - right
-    plot_height = height - top - bottom
-
-    for i in range(5):
-
-        y = top + plot_height * i / 4
-        value = ymax * (1 - i / 4)
-
-        canvas.create_line(
-            left,
-            y,
-            width - right,
-            y,
-            fill=PANEL_LIGHT
-        )
-
-        canvas.create_text(
-            left - 6,
-            y,
-            text=f"{value:.1f}",
-            fill=MUTED,
-            font=(FONT, 8),
-            anchor="e"
-        )
-
-    slot = plot_width / len(values)
-    bar_width = min(slot * 0.5, 90)
-
-    for i, (name, value) in enumerate(zip(labels, values)):
-
-        center = left + slot * (i + 0.5)
-        y = top + plot_height * (1 - value / ymax)
-
-        canvas.create_rectangle(
-            center - bar_width / 2,
-            y,
-            center + bar_width / 2,
-            top + plot_height,
-            fill=color,
-            outline=""
-        )
-
-        canvas.create_text(
-            center,
-            y - 9,
-            text=f"{value:.2f}",
-            fill=TEXT,
-            font=(FONT, 8, "bold")
-        )
-
-        canvas.create_text(
-            center,
-            top + plot_height + 15,
-            text=name,
-            fill=MUTED,
-            font=(FONT, 8)
-        )
+    return summary_df
 
 
 # ==================================================
-# DASHBOARD
+# DISPLAY SUMMARY
 # ==================================================
 
-class ResourceAnalysis:
+def display_summary(summary_df):
 
-    def __init__(
-        self,
-        root,
-        process_summary,
-        system_summary,
-        network_summary,
-        people_summary,
-        total_samples
-    ):
+    print("\n" + "=" * 75)
+    print("             SMART LIGHTING SYSTEM")
+    print("              MULTI-CAMERA SUMMARY")
+    print("=" * 75)
 
-        self.root = root
-        self.process_summary = process_summary
-        self.system_summary = system_summary
-        self.network_summary = network_summary
-        self.people_summary = people_summary
-        self.total_samples = total_samples
+    sections = [
+        ("CAMERA", "PER-CAMERA PERFORMANCE"),
+        ("OVERALL_PROCESSING", "OVERALL PROCESSING PERFORMANCE"),
+        ("OVERALL_RESOURCES", "OVERALL SERVER RESOURCES")
+    ]
 
-        self.root.title("SLS | Cloud Performance Analysis")
-        self.root.geometry("1150x850")
-        self.root.minsize(950, 700)
-        self.root.configure(bg=BG)
+    for section_key, section_title in sections:
 
-        self.build_interface()
+        section_df = summary_df[
+            summary_df["section"] == section_key
+        ]
 
-    # ----------------------------------------------
-    # MAIN INTERFACE
-    # ----------------------------------------------
+        if section_df.empty:
+            continue
 
-    def build_interface(self):
+        print("\n" + "-" * 75)
+        print(section_title)
+        print("-" * 75)
 
-        container = tk.Frame(self.root, bg=BG)
-        container.pack(fill="both", expand=True)
+        if section_key == "CAMERA":
 
-        scrollbar = ttk.Scrollbar(
-            container,
-            orient="vertical"
-        )
-        scrollbar.pack(side="right", fill="y")
+            for camera_id in section_df["camera_id"].unique():
 
-        canvas = tk.Canvas(
-            container,
-            bg=BG,
-            highlightthickness=0,
-            yscrollcommand=scrollbar.set
-        )
-        canvas.pack(side="left", fill="both", expand=True)
+                camera_df = section_df[
+                    section_df["camera_id"] == camera_id
+                ]
 
-        scrollbar.config(command=canvas.yview)
+                print(f"\n[{camera_id}]")
 
-        self.content = tk.Frame(canvas, bg=BG)
+                for _, row in camera_df.iterrows():
 
-        window_id = canvas.create_window(
-            (0, 0),
-            window=self.content,
-            anchor="nw"
-        )
+                    print(
+                        f"{row['metric']:<42} "
+                        f"{row['value']} {row['unit']}"
+                    )
 
-        self.content.bind(
-            "<Configure>",
-            lambda event: canvas.configure(
-                scrollregion=canvas.bbox("all")
-            )
-        )
+        else:
 
-        canvas.bind(
-            "<Configure>",
-            lambda event: canvas.itemconfigure(
-                window_id,
-                width=event.width
-            )
-        )
+            for _, row in section_df.iterrows():
 
-        self.build_header()
-        self.build_overview()
-        self.build_performance()
-        self.build_network()
-        self.build_process_table()
-        self.build_charts()
-        self.build_footer()
-
-    # ----------------------------------------------
-    # HEADER
-    # ----------------------------------------------
-
-    def build_header(self):
-
-        header = tk.Frame(self.content, bg=BG)
-        header.pack(fill="x", padx=25, pady=(22, 12))
-
-        tk.Label(
-            header,
-            text="SMART LIGHTING SYSTEM",
-            bg=BG,
-            fg=ORANGE,
-            font=(FONT, 11, "bold")
-        ).pack(anchor="w")
-
-        tk.Label(
-            header,
-            text="Cloud Performance Analysis",
-            bg=BG,
-            fg=TEXT,
-            font=(FONT, 23, "bold")
-        ).pack(anchor="w", pady=(4, 0))
-
-        tk.Label(
-            header,
-            text="Azure VM resource consumption and SLS processing performance",
-            bg=BG,
-            fg=MUTED,
-            font=(FONT, 10)
-        ).pack(anchor="w", pady=(4, 0))
-
-    # ----------------------------------------------
-    # OVERVIEW CARDS
-    # ----------------------------------------------
-
-    def build_overview(self):
-
-        panel = tk.Frame(self.content, bg=BG)
-        panel.pack(fill="x", padx=25, pady=8)
-
-        self.create_card(
-            panel,
-            "RESOURCE MEASUREMENTS",
-            str(self.total_samples),
-            BLUE
-        )
-
-        self.create_card(
-            panel,
-            "AVG SYSTEM CPU",
-            f"{self.system_summary['average_system_cpu_percent']:.2f}%",
-            GREEN
-        )
-
-        self.create_card(
-            panel,
-            "AVG SYSTEM RAM",
-            f"{self.system_summary['average_system_ram_percent']:.2f}%",
-            ORANGE
-        )
-
-    # ----------------------------------------------
-    # PROCESSING PERFORMANCE
-    # ----------------------------------------------
-
-    def build_performance(self):
-
-        panel = tk.Frame(
-            self.content,
-            bg=PANEL,
-            padx=15,
-            pady=14
-        )
-        panel.pack(fill="x", padx=25, pady=8)
-
-        tk.Label(
-            panel,
-            text="SLS Processing Performance",
-            bg=PANEL,
-            fg=TEXT,
-            font=(FONT, 12, "bold")
-        ).pack(anchor="w", pady=(0, 12))
-
-        details = tk.Frame(panel, bg=PANEL)
-        details.pack(fill="x")
-
-        self.create_detail(
-            details,
-            "Successful Requests",
-            str(self.people_summary["successful_requests"])
-        )
-
-        self.create_detail(
-            details,
-            "Average YOLO Time",
-            self.format_value(
-                self.people_summary["average_processing_time"],
-                "s"
-            )
-        )
-
-        self.create_detail(
-            details,
-            "Average Round Trip",
-            self.format_value(
-                self.people_summary["average_round_trip_time"],
-                "s"
-            )
-        )
-
-        self.create_detail(
-            details,
-            "Average People Count",
-            self.format_value(
-                self.people_summary["average_people_count"],
-                ""
-            )
-        )
-
-    # ----------------------------------------------
-    # NETWORK
-    # ----------------------------------------------
-
-    def build_network(self):
-
-        panel = tk.Frame(
-            self.content,
-            bg=PANEL,
-            padx=15,
-            pady=14
-        )
-        panel.pack(fill="x", padx=25, pady=8)
-
-        tk.Label(
-            panel,
-            text="VM Network Performance",
-            bg=PANEL,
-            fg=TEXT,
-            font=(FONT, 12, "bold")
-        ).pack(anchor="w", pady=(0, 12))
-
-        details = tk.Frame(panel, bg=PANEL)
-        details.pack(fill="x")
-
-        self.create_detail(
-            details,
-            "Total Received",
-            self.format_value(
-                self.network_summary["received_total_mb"],
-                "MB"
-            )
-        )
-
-        self.create_detail(
-            details,
-            "Total Sent",
-            self.format_value(
-                self.network_summary["sent_total_mb"],
-                "MB"
-            )
-        )
-
-        self.create_detail(
-            details,
-            "Average Download",
-            self.format_value(
-                self.network_summary["average_download_mbps"],
-                "Mbps"
-            )
-        )
-
-        self.create_detail(
-            details,
-            "Average Upload",
-            self.format_value(
-                self.network_summary["average_upload_mbps"],
-                "Mbps"
-            )
-        )
-
-    # ----------------------------------------------
-    # PROCESS TABLE
-    # ----------------------------------------------
-
-    def build_process_table(self):
-
-        panel = tk.Frame(
-            self.content,
-            bg=PANEL,
-            padx=15,
-            pady=14
-        )
-        panel.pack(fill="x", padx=25, pady=8)
-
-        tk.Label(
-            panel,
-            text="Server Process Resource Summary",
-            bg=PANEL,
-            fg=TEXT,
-            font=(FONT, 12, "bold")
-        ).pack(anchor="w", pady=(0, 12))
-
-        columns = (
-            "process",
-            "samples",
-            "avg_cpu",
-            "max_cpu",
-            "avg_ram",
-            "max_ram",
-            "duration"
-        )
-
-        table = ttk.Treeview(
-            panel,
-            columns=columns,
-            show="headings",
-            height=max(2, len(self.process_summary))
-        )
-
-        headings = {
-            "process": ("Process", 160),
-            "samples": ("Samples", 80),
-            "avg_cpu": ("Avg CPU %", 100),
-            "max_cpu": ("Max CPU %", 100),
-            "avg_ram": ("Avg RAM MB", 110),
-            "max_ram": ("Max RAM MB", 110),
-            "duration": ("Duration (s)", 110)
-        }
-
-        for column, (heading, width) in headings.items():
-
-            table.heading(column, text=heading)
-
-            table.column(
-                column,
-                width=width,
-                anchor="center"
-            )
-
-        for _, row in self.process_summary.iterrows():
-
-            table.insert(
-                "",
-                "end",
-                values=(
-                    row["process_name"],
-                    row["number_of_samples"],
-                    f"{row['average_cpu_percent']:.2f}",
-                    f"{row['maximum_cpu_percent']:.2f}",
-                    f"{row['average_ram_mb']:.2f}",
-                    f"{row['maximum_ram_mb']:.2f}",
-                    f"{row['duration_seconds']:.2f}"
+                print(
+                    f"{row['metric']:<42} "
+                    f"{row['value']} {row['unit']}"
                 )
+
+    print("\n" + "=" * 75)
+    print(f"[SAVED] Summary file: {SUMMARY_FILE}")
+    print("=" * 75 + "\n")
+
+
+# ==================================================
+# MAIN
+# ==================================================
+
+def main():
+
+    print("\n[INFO] Starting multi-camera analysis...")
+
+    try:
+
+        resource_df = prepare_resource_data()
+
+        people_df = prepare_people_data()
+
+        summary_rows = []
+
+        # ------------------------------------------
+        # PER-CAMERA ANALYSIS
+        # ------------------------------------------
+
+        for camera_id, group in people_df.groupby("camera_id"):
+
+            analyze_camera(
+                camera_id,
+                group,
+                summary_rows
             )
 
-        table.pack(fill="x")
+        # ------------------------------------------
+        # OVERALL PROCESSING ANALYSIS
+        # ------------------------------------------
 
-        style = ttk.Style()
-
-        style.configure(
-            "Treeview",
-            background=PANEL,
-            foreground=TEXT,
-            fieldbackground=PANEL,
-            rowheight=30,
-            font=(FONT, 9)
+        analyze_overall_processing(
+            people_df,
+            summary_rows
         )
 
-        style.configure(
-            "Treeview.Heading",
-            background=PANEL_LIGHT,
-            foreground=TEXT,
-            font=(FONT, 9, "bold")
+        # ------------------------------------------
+        # OVERALL RESOURCE ANALYSIS
+        # ------------------------------------------
+
+        analyze_overall_resources(
+            resource_df,
+            summary_rows
         )
 
-    # ----------------------------------------------
-    # CHARTS
-    # ----------------------------------------------
+        # ------------------------------------------
+        # SAVE AND DISPLAY
+        # ------------------------------------------
 
-    def build_charts(self):
-
-        panel = tk.Frame(
-            self.content,
-            bg=PANEL,
-            padx=12,
-            pady=12
-        )
-        panel.pack(fill="both", expand=True, padx=25, pady=8)
-
-        tk.Label(
-            panel,
-            text="Average Resource Consumption",
-            bg=PANEL,
-            fg=TEXT,
-            font=(FONT, 12, "bold")
-        ).pack(anchor="w", padx=5, pady=(0, 8))
-
-        charts = tk.Frame(panel, bg=PANEL)
-        charts.pack(fill="both", expand=True)
-
-        self.cpu_canvas = tk.Canvas(
-            charts,
-            bg=PANEL,
-            height=260,
-            highlightthickness=0
-        )
-        self.cpu_canvas.pack(
-            side="left",
-            fill="both",
-            expand=True
+        summary_df = save_summary(
+            summary_rows
         )
 
-        self.ram_canvas = tk.Canvas(
-            charts,
-            bg=PANEL,
-            height=260,
-            highlightthickness=0
-        )
-        self.ram_canvas.pack(
-            side="left",
-            fill="both",
-            expand=True
-        )
+        display_summary(summary_df)
 
-        self.cpu_canvas.bind(
-            "<Configure>",
-            lambda event: self.draw_charts()
-        )
+    except FileNotFoundError as error:
 
-        self.ram_canvas.bind(
-            "<Configure>",
-            lambda event: self.draw_charts()
-        )
+        print(f"\n[ERROR] {error}")
 
-    # ----------------------------------------------
-    # FOOTER
-    # ----------------------------------------------
+    except ValueError as error:
 
-    def build_footer(self):
+        print(f"\n[ERROR] {error}")
 
-        footer = tk.Frame(self.content, bg=BG)
-        footer.pack(fill="x", padx=25, pady=(8, 18))
+    except Exception as error:
 
-        tk.Label(
-            footer,
-            text="Detection efficiency: N/A (attempt counter required)",
-            bg=BG,
-            fg=ORANGE,
-            font=(FONT, 9)
-        ).pack(anchor="w")
-
-        tk.Label(
-            footer,
-            text="Azure monetary cost: Not included (see Azure Cost Management)",
-            bg=BG,
-            fg=MUTED,
-            font=(FONT, 9)
-        ).pack(anchor="w", pady=(4, 0))
-
-        tk.Label(
-            footer,
-            text=f"Combined summary saved to: {SUMMARY_FILE}",
-            bg=BG,
-            fg=MUTED,
-            font=(FONT, 8)
-        ).pack(anchor="w", pady=(8, 0))
-
-    # ----------------------------------------------
-    # UI HELPERS
-    # ----------------------------------------------
-
-    def create_card(self, parent, title, value, color):
-
-        card = tk.Frame(
-            parent,
-            bg=PANEL,
-            padx=18,
-            pady=14
-        )
-        card.pack(
-            side="left",
-            fill="both",
-            expand=True,
-            padx=(0, 10)
-        )
-
-        tk.Label(
-            card,
-            text=title,
-            bg=PANEL,
-            fg=MUTED,
-            font=(FONT, 9, "bold")
-        ).pack(anchor="w")
-
-        tk.Label(
-            card,
-            text=value,
-            bg=PANEL,
-            fg=color,
-            font=(FONT, 21, "bold")
-        ).pack(anchor="w", pady=(5, 0))
-
-    def create_detail(self, parent, title, value):
-
-        item = tk.Frame(
-            parent,
-            bg=PANEL_LIGHT,
-            padx=12,
-            pady=10
-        )
-        item.pack(
-            side="left",
-            fill="both",
-            expand=True,
-            padx=(0, 8)
-        )
-
-        tk.Label(
-            item,
-            text=title,
-            bg=PANEL_LIGHT,
-            fg=MUTED,
-            font=(FONT, 9)
-        ).pack(anchor="w")
-
-        tk.Label(
-            item,
-            text=value,
-            bg=PANEL_LIGHT,
-            fg=TEXT,
-            font=(FONT, 13, "bold")
-        ).pack(anchor="w", pady=(4, 0))
-
-    @staticmethod
-    def format_value(value, unit):
-
-        if value is None or pd.isna(value):
-            return "N/A"
-
-        return f"{value:.2f} {unit}".strip()
-
-    # ----------------------------------------------
-    # CHART DRAWING
-    # ----------------------------------------------
-
-    def draw_charts(self):
-
-        processes = self.process_summary[
-            "process_name"
-        ].tolist()
-
-        cpu_values = self.process_summary[
-            "average_cpu_percent"
-        ].tolist()
-
-        ram_values = self.process_summary[
-            "average_ram_mb"
-        ].tolist()
-
-        draw_bar_chart(
-            self.cpu_canvas,
-            "Average Process CPU Usage (%)",
-            processes,
-            cpu_values,
-            BLUE
-        )
-
-        draw_bar_chart(
-            self.ram_canvas,
-            "Average Process RAM Usage (MB)",
-            processes,
-            ram_values,
-            ORANGE
-        )
+        print(f"\n[UNEXPECTED ERROR] {error}")
+        raise
 
 
 # ==================================================
 # ENTRY POINT
 # ==================================================
-
-def main():
-
-    try:
-
-        resource_df, people_df = load_data()
-
-        resource_df = clean_resource_data(resource_df)
-        people_df = clean_people_data(people_df)
-
-        process_summary = analyze_processes(resource_df)
-
-        system_summary = analyze_system(resource_df)
-
-        network_summary = analyze_network(resource_df)
-
-        people_summary = analyze_people(people_df)
-
-        summary_df = build_summary(
-            resource_df,
-            people_df,
-            process_summary,
-            system_summary,
-            network_summary,
-            people_summary
-        )
-
-        save_summary(summary_df)
-
-        root = tk.Tk()
-
-        ResourceAnalysis(
-            root,
-            process_summary,
-            system_summary,
-            network_summary,
-            people_summary,
-            len(resource_df)
-        )
-
-        root.mainloop()
-
-    except Exception as error:
-
-        root = tk.Tk()
-        root.withdraw()
-
-        messagebox.showerror(
-            "SLS Analysis Error",
-            str(error)
-        )
-
-        root.destroy()
-
 
 if __name__ == "__main__":
     main()
