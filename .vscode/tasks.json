@@ -30,7 +30,10 @@
                 "${workspaceFolder}\\main.py"
             ],
             "options": {
-                "cwd": "${workspaceFolder}"
+                "cwd": "${workspaceFolder}",
+                "env": {
+                    "OPENCV_LOG_LEVEL": "SILENT"
+                }
             },
             "problemMatcher": [],
             "presentation": {
