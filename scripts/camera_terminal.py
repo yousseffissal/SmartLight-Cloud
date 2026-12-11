@@ -1,6 +1,29 @@
 import argparse
+import ctypes
 import socket
 import sys
+
+
+def set_console_title():
+
+    if sys.platform != "win32":
+        return
+
+    try:
+        set_title = ctypes.windll.kernel32.SetConsoleTitleW
+        set_title.argtypes = [ctypes.c_wchar_p]
+        set_title.restype = ctypes.c_bool
+
+        if not set_title("Smart Lighting System - Cameras Management"):
+            print(
+                "[WARNING] Could not set the camera terminal title.",
+                flush=True
+            )
+    except (AttributeError, OSError) as error:
+        print(
+            f"[WARNING] Could not set the camera terminal title: {error}",
+            flush=True
+        )
 
 
 def attach_console_output():
@@ -29,13 +52,17 @@ def attach_console_output():
 def main():
 
     attach_console_output()
+    set_console_title()
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", required=True)
     parser.add_argument("--port", required=True, type=int)
     arguments = parser.parse_args()
 
-    print("[INFO] Smart Lighting System - Camera Manager", flush=True)
+    print("=" * 75, flush=True)
+    print("                    SMART LIGHTING SYSTEM", flush=True)
+    print("                         CAMERAS MANAGER", flush=True)
+    print("=" * 75, flush=True)
     print(
         "[INFO] Camera control is available through the graphical Dashboard.",
         flush=True
