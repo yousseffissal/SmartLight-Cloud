@@ -31,21 +31,22 @@ FIELDNAMES = [
 
 class FrameProcessor:
 
-    def __init__(self):
+    def __init__(self, client=None):
 
         CSV_PATH.parent.mkdir(
             parents=True,
             exist_ok=True
         )
 
-        self.client = SLSClient()
+        self.client = client if client is not None else SLSClient()
 
         self.csv_file = None
         self.writer = None
 
         try:
 
-            self.client.connect()
+            if self.client.connection is None:
+                self.client.connect()
 
             self.initialize_csv()
 
