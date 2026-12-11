@@ -15,6 +15,7 @@ PROJECT_DIR = Path(__file__).resolve().parents[1]
 CSV_PATH = PROJECT_DIR / "results" / "people_count.csv"
 
 FIELDNAMES = [
+    "camera_id",
     "image_name",
     "capture_datetime",
     "people_count",
@@ -41,13 +42,16 @@ class FrameProcessor:
         self.csv_file = None
         self.writer = None
 
-        print("\n[INFO] Connecting to SLS server...")
+        print("\n[INFO] Initializing frame processor...")
 
         try:
 
             self.client.connect()
 
             self.initialize_csv()
+
+            print("[READY] Frame processor initialized.")
+            print(f"[CSV] Results file: {CSV_PATH}")
 
         except Exception:
 
@@ -122,6 +126,7 @@ class FrameProcessor:
         )
 
         if not file_exists:
+
             self.writer.writeheader()
             self.csv_file.flush()
 
@@ -129,52 +134,73 @@ class FrameProcessor:
     # PROCESS ONE FRAME
     # ======================================
 
-    def process_frame(self, frame, capture_datetime=None):
+    def process_frame(
+        self,
+        camera_id,
+        frame,
+        capture_datetime=None
+    ):
 
         if frame is None:
             raise ValueError("Empty frame received.")
 
         if capture_datetime is None:
-            capture_datetime = datetime.now()
+            capture_datetime = datetime.now().astimezone()
 
-        image_name = (
-            f"frame_{capture_datetime.strftime('%Y-%m-%d_%H-%M-%S-%f')}"
+        if not isinstance(capture_datetime, datetime):
+            raise TypeError(
+                "capture_datetime must be a datetime object."
+            )
+
+        full_datetime = capture_datetime.isoformat(
+            timespec="seconds"
         )
 
-        full_datetime = capture_datetime.strftime(
-            "%Y-%m-%d %H:%M:%S"
+        image_name = (
+            f"{camera_id}_"
+            f"{capture_datetime.strftime('%Y-%m-%d_%H-%M-%S-%f')}"
         )
 
         # Send frame to Azure and receive YOLO results.
         result = self.client.process_frame(
             frame=frame,
             image_name=image_name,
-            capture_datetime=full_datetime
+            capture_datetime=full_datetime,
+            camera_id=camera_id
         )
 
         # Save numerical results only.
         self.writer.writerow({
+
+            "camera_id": camera_id,
+
             "image_name": result["image_name"],
+
             "capture_datetime": result["capture_datetime"],
+
             "people_count": result["people_count"],
+
             "processing_time_seconds": round(
                 result["processing_time_seconds"],
                 3
             ),
+
             "round_trip_time_seconds": round(
                 result["round_trip_time_seconds"],
                 3
             )
+
         })
 
         self.csv_file.flush()
 
         # Display one line for each processed frame.
         print(
-            f"[RESULT] {full_datetime} | "
+            f"[CSV SAVED] {camera_id} | "
+            f"{full_datetime} | "
             f"People: {result['people_count']} | "
             f"YOLO: {result['processing_time_seconds']:.3f}s | "
-            f"Round trip: {result['round_trip_time_seconds']:.3f}s",
+            f"Round Trip: {result['round_trip_time_seconds']:.3f}s",
             flush=True
         )
 
