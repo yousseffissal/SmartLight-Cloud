@@ -9,9 +9,9 @@ from config.camera_config import (
     YOUTUBE_FORMAT,
     DENO_PATH,
     RTSP_URL,
-    CAPTURE_INTERVAL
+    CAPTURE_INTERVAL,
+    CAMERA_COUNT
 )
-
 
 # ==========================================
 # COMMON SOURCE CONFIGURATION
@@ -45,5 +45,14 @@ CAMERAS = [
         "deno_path": DENO_PATH,
         "capture_interval": CAPTURE_INTERVAL
     }
-    for i in range(1, 10)
+    for i in range(1, CAMERA_COUNT + 1)
 ]
+
+
+# ==========================================
+# REGISTRY SUMMARY
+# ==========================================
+
+print(
+    f"[CONFIG] {len(CAMERAS)} cameras loaded successfully."
+)
