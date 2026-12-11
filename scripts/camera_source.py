@@ -1,6 +1,6 @@
-
 import cv2
 import yt_dlp
+from scripts.terminal_output import camera_log
 
 
 # ==========================================
@@ -19,7 +19,9 @@ def extract_youtube_stream_url(camera_config):
             f"[ERROR] {camera_id}: YouTube URL is not configured."
         )
 
-    print(f"[{camera_id}] Extracting YouTube stream URL...")
+    camera_log(
+        f"[INFO] Camera: {camera_id} | Extracting YouTube stream URL."
+    )
 
     options = {
         "format": youtube_format,
@@ -49,7 +51,9 @@ def extract_youtube_stream_url(camera_config):
             f"[ERROR] {camera_id}: Could not extract YouTube stream URL."
         )
 
-    print(f"[{camera_id}] YouTube stream URL extracted successfully.")
+    camera_log(
+        f"[INFO] Camera: {camera_id} | YouTube stream URL extracted."
+    )
 
     return stream_url
 
@@ -106,7 +110,9 @@ def open_camera_stream(camera_config):
     # CONNECT TO VIDEO SOURCE
     # --------------------------------------
 
-    print(f"[{camera_id}] Connecting to video source...")
+    camera_log(
+        f"[INFO] Camera: {camera_id} | Connecting to video source."
+    )
 
     cap = cv2.VideoCapture(
         stream_url,
@@ -121,6 +127,8 @@ def open_camera_stream(camera_config):
             f"[ERROR] {camera_id}: Could not connect to video source."
         )
 
-    print(f"[{camera_id}] Video source connected successfully.")
+    camera_log(
+        f"[INFO] Camera: {camera_id} | Video source connected."
+    )
 
     return cap
