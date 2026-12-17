@@ -119,9 +119,10 @@ def receive_response(connection):
 
 class SLSClient:
 
-    def __init__(self, host=SERVER_HOST, port=SERVER_PORT):
+    def __init__(self, host=SERVER_HOST, port=SERVER_PORT, quiet=False):
 
         self.host = host
+        self.quiet = quiet
         self.port = port
 
         self.connection = None
@@ -138,13 +139,14 @@ class SLSClient:
 
     def connect(self):
 
-        processing_log(
-            "[CONNECTION] Connecting to Azure Image Processing Server..."
-        )
-        processing_log(
-            f"[CONNECTING] Server Address: {self.host}:{self.port}"
-        )
-        processing_log("[STATUS] Attempting to establish connection...")
+        if not self.quiet:
+            processing_log(
+                "[CONNECTION] Connecting to Azure Image Processing Server..."
+            )
+            processing_log(
+                f"[CONNECTING] Server Address: {self.host}:{self.port}"
+            )
+            processing_log("[STATUS] Attempting to establish connection...")
 
         self.connection = socket.create_connection(
             (self.host, self.port),
@@ -153,9 +155,10 @@ class SLSClient:
 
         self.connection.settimeout(120)
 
-        processing_log(
-            "[CONNECTED] Successfully connected to Azure Image Processing Server."
-        )
+        if not self.quiet:
+            processing_log(
+                "[CONNECTED] Successfully connected to Azure Image Processing Server."
+            )
 
     # ======================================
     # MONITOR SERVER CONNECTION
@@ -413,14 +416,22 @@ class SLSClient:
             self.monitor_thread.join(timeout=3)
             self.monitor_thread = None
 
+        self.close_image()
+
+    def close_image(self):
+
+        # Preserve the monitoring connection when an image request fails.
         if self.connection is not None:
 
-            self.connection.close()
-            self.connection = None
+            try:
+                self.connection.close()
+            finally:
+                self.connection = None
 
-            processing_log(
-                "[DISCONNECTED] Azure Image Processing Server connection closed."
-            )
+            if not self.quiet:
+                processing_log(
+                    "[DISCONNECTED] Azure Image Processing Server connection closed."
+                )
 
 
 # ==========================================

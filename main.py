@@ -76,7 +76,7 @@ def main():
                 continue
 
             camera_id, frame, capture_datetime = frame_data
-            processor.process_frame(
+            processor.submit_frame(
                 camera_id=camera_id,
                 frame=frame,
                 capture_datetime=capture_datetime,

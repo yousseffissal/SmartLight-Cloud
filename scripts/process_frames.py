@@ -2,6 +2,9 @@
 from pathlib import Path
 from datetime import datetime
 import csv
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 
 from client import SLSClient
 from scripts.terminal_output import processing_log
@@ -42,6 +45,18 @@ class FrameProcessor:
 
         self.csv_file = None
         self.writer = None
+
+        # One persistent connection per sender; the first uses the original
+        # client, whose separate monitoring connection is kept unchanged.
+        self.worker_count = int(os.getenv("SLS_WORKERS", "4"))
+        if self.worker_count < 1:
+            raise ValueError("SLS_WORKERS must be at least 1")
+        self.executor = None
+        self.pending = set()
+        self.worker_context = threading.local()
+        self.worker_clients = []
+        self.worker_lock = threading.Lock()
+        self.csv_lock = threading.Lock()
 
         try:
 
@@ -130,6 +145,74 @@ class FrameProcessor:
         self.client.connect_monitor()
 
     # ======================================
+    # PARALLEL FRAME SUBMISSION
+    # ======================================
+
+    def submit_frame(self, camera_id, frame, capture_datetime=None):
+
+        if self.executor is None:
+            self.executor = ThreadPoolExecutor(
+                max_workers=self.worker_count,
+                thread_name_prefix="SLS-Sender"
+            )
+
+        # Bound outstanding tasks: retain the original camera queue.
+        done = {future for future in self.pending if future.done()}
+        self.pending.difference_update(done)
+        for future in done:
+            future.result()
+
+        if len(self.pending) >= self.worker_count:
+            done, self.pending = wait(
+                self.pending,
+                return_when=FIRST_COMPLETED
+            )
+            for future in done:
+                future.result()
+
+        self.pending.add(self.executor.submit(
+            self._process_in_worker, camera_id, frame, capture_datetime
+        ))
+
+    def _get_worker_client(self):
+
+        client = getattr(self.worker_context, "client", None)
+        if client is None:
+            with self.worker_lock:
+                if not self.worker_clients:
+                    client = self.client
+                else:
+                    client = SLSClient(
+                        host=self.client.host,
+                        port=self.client.port,
+                        quiet=True
+                    )
+                self.worker_context.client = client
+                self.worker_clients.append(client)
+        return client
+
+    def _process_in_worker(self, camera_id, frame, capture_datetime):
+
+        client = self._get_worker_client()
+
+        try:
+            if client.connection is None:
+                client.connect()
+        except (OSError, ValueError) as error:
+            client.close_image()
+            processing_log(
+                f"[ERROR] frame processing failed: {camera_id} | {error}"
+            )
+            return None
+
+        return self.process_frame(
+            camera_id=camera_id,
+            frame=frame,
+            capture_datetime=capture_datetime,
+            client=client
+        )
+
+    # ======================================
     # PROCESS ONE FRAME
     # ======================================
 
@@ -137,7 +220,8 @@ class FrameProcessor:
         self,
         camera_id,
         frame,
-        capture_datetime=None
+        capture_datetime=None,
+        client=None
     ):
 
         if frame is None:
@@ -161,37 +245,50 @@ class FrameProcessor:
         )
 
         # Send frame to Azure and receive YOLO results.
-        result = self.client.process_frame(
-            frame=frame,
-            image_name=image_name,
-            capture_datetime=full_datetime,
-            camera_id=camera_id
-        )
+        active_client = self.client if client is None else client
+        try:
+            result = active_client.process_frame(
+                frame=frame,
+                image_name=image_name,
+                capture_datetime=full_datetime,
+                camera_id=camera_id
+            )
+        except (OSError, ValueError) as error:
+            if client is None:
+                raise
+            # Invalidate only the affected image connection. The next frame
+            # on this worker will reconnect without stopping the monitor.
+            active_client.close_image()
+            processing_log(
+                f"[ERROR] frame processing failed: {camera_id} | {error}"
+            )
+            return None
 
         # Save numerical results only.
-        self.writer.writerow({
+        with self.csv_lock:
+            self.writer.writerow({
 
-            "camera_id": camera_id,
+                "camera_id": camera_id,
 
-            "image_name": result["image_name"],
+                "image_name": result["image_name"],
 
-            "capture_datetime": result["capture_datetime"],
+                "capture_datetime": result["capture_datetime"],
 
-            "people_count": result["people_count"],
+                "people_count": result["people_count"],
 
-            "processing_time_seconds": round(
-                result["processing_time_seconds"],
-                3
-            ),
+                "processing_time_seconds": round(
+                    result["processing_time_seconds"],
+                    3
+                ),
 
-            "round_trip_time_seconds": round(
-                result["round_trip_time_seconds"],
-                3
-            )
+                "round_trip_time_seconds": round(
+                    result["round_trip_time_seconds"],
+                    3
+                )
 
-        })
+            })
 
-        self.csv_file.flush()
+            self.csv_file.flush()
 
         display_datetime = result["capture_datetime"].replace(
             "T",
@@ -217,6 +314,23 @@ class FrameProcessor:
     # ======================================
 
     def close(self):
+
+        # Finish accepted requests before closing their sockets or the CSV.
+        if self.executor is not None:
+            self.executor.shutdown(wait=True)
+            self.executor = None
+            for future in self.pending:
+                if not future.cancelled():
+                    try:
+                        future.result()
+                    except Exception as error:
+                        processing_log(f"[ERROR] frame processing failed: {error}")
+            self.pending.clear()
+
+        for worker_client in self.worker_clients:
+            if worker_client is not self.client:
+                worker_client.close()
+        self.worker_clients.clear()
 
         if self.csv_file is not None:
 
