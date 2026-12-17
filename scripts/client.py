@@ -311,20 +311,24 @@ class SLSClient:
         if self.connection is None:
             raise ConnectionError("Client is not connected.")
 
-        # Encode image.
-        success, encoded_image = cv2.imencode(
-            ".jpg",
-            frame,
-            [
-                cv2.IMWRITE_JPEG_QUALITY,
-                JPEG_QUALITY
-            ]
-        )
+        # Benchmark frames are already encoded. Live images are unchanged.
+        if isinstance(frame, bytes):
+            image_bytes = frame
+        else:
+            # Encode image.
+            success, encoded_image = cv2.imencode(
+                ".jpg",
+                frame,
+                [
+                    cv2.IMWRITE_JPEG_QUALITY,
+                    JPEG_QUALITY
+                ]
+            )
 
-        if not success:
-            raise ValueError("Could not encode image.")
+            if not success:
+                raise ValueError("Could not encode image.")
 
-        image_bytes = encoded_image.tobytes()
+            image_bytes = encoded_image.tobytes()
 
         if not image_bytes or len(image_bytes) > MAX_IMAGE_SIZE:
             raise ValueError("Invalid or oversized image.")

@@ -1,14 +1,21 @@
 import csv
+import heapq
+import math
 import threading
 import time
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from queue import Empty, Full, Queue
 
-from scripts.camera_source import open_camera_stream
 from scripts.config.camera_registry import CAMERAS
 from scripts.terminal_output import processing_log
+
+
+def open_camera_stream(*args, **kwargs):
+    # The VM benchmark does not need yt-dlp or any live camera provider.
+    from scripts.camera_source import open_camera_stream as open_stream
+    return open_stream(*args, **kwargs)
 
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
@@ -422,3 +429,149 @@ class CameraManager:
                 status = self.camera_status[camera_id]
 
             processing_log(f"[CAMERA] {camera_id} | Status: {status}")
+
+
+# ==========================================
+# CONTROLLED LOAD TEST (OPTIONAL)
+# ==========================================
+
+class SimulatedCameraManager(CameraManager):
+    """Fixed-rate logical cameras replaying an immutable local JPEG."""
+
+    def __init__(self, cameras, image_path, duration, width=1280, height=720):
+        super().__init__(cameras=cameras)
+        if duration <= 0 or width <= 0 or height <= 0:
+            raise ValueError("Benchmark duration and image dimensions must be positive")
+        self.image_path = Path(image_path)
+        self.duration = duration
+        self.width = width
+        self.height = height
+        self.finished = threading.Event()
+        self.generated = 0
+        self.queue_dropped = 0
+        self.expected = 0
+        self.max_scheduler_lag = 0.0
+        self.payload = None
+        self.test_error = None
+
+    def start_initial_check(self):
+        if self.started or self.stop_event.is_set():
+            raise RuntimeError("Camera checks cannot be restarted")
+        import cv2
+        from scripts.client import JPEG_QUALITY, MAX_IMAGE_SIZE
+
+        self.started = True
+        processing_log("[CAMERAS] Starting all configured simulated cameras...")
+        image = cv2.imread(str(self.image_path))
+        if image is None:
+            raise ValueError(f"Cannot read benchmark image: {self.image_path}")
+        # Resize without distortion, using black padding for aspect ratio.
+        scale = min(self.width / image.shape[1], self.height / image.shape[0])
+        resized = cv2.resize(image, (
+            max(1, round(image.shape[1] * scale)),
+            max(1, round(image.shape[0] * scale)),
+        ))
+        top = (self.height - resized.shape[0]) // 2
+        left = (self.width - resized.shape[1]) // 2
+        image = cv2.copyMakeBorder(
+            resized, top, self.height - resized.shape[0] - top,
+            left, self.width - resized.shape[1] - left,
+            cv2.BORDER_CONSTANT, value=(0, 0, 0)
+        )
+        success, encoded = cv2.imencode(
+            ".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]
+        )
+        if not success:
+            raise ValueError("Cannot encode benchmark image")
+        self.payload = encoded.tobytes()
+        if not self.payload or len(self.payload) > MAX_IMAGE_SIZE:
+            raise ValueError("Benchmark JPEG exceeds the server image size limit")
+        processing_log(
+            f"[BENCHMARK] {self.width}x{self.height} JPEG, {len(self.payload)} bytes; "
+            "staggered logical cameras, no network video capture."
+        )
+        for camera in self.cameras:
+            camera_id = camera["camera_id"]
+            processing_log(f"[CAMERA] {camera_id} | Status: CONNECTING")
+            self.report_initial_ready(camera_id)
+        thread = threading.Thread(
+            target=self._schedule, daemon=True, name="SLS-Load-Generator"
+        )
+        self.threads["simulation"] = thread
+        thread.start()
+
+    def _schedule(self):
+        self.initial_decision_event.wait()
+        if self.stop_event.is_set() or not self.processing_started:
+            self.finished.set()
+            return
+        try:
+            start = time.monotonic()
+            start_wall = datetime.now()
+            schedule = []
+            n = len(self.cameras)
+            for index, camera in enumerate(self.cameras):
+                interval = camera["capture_interval"]
+                offset = index * interval / n
+                self.expected += max(0, math.ceil((self.duration - offset) / interval))
+                heapq.heappush(schedule, (offset, index, 0, interval, camera["camera_id"]))
+
+            while schedule and not self.stop_event.is_set():
+                offset, index, cycle, interval, camera_id = heapq.heappop(schedule)
+                if offset >= self.duration:
+                    # Keep the offered-load window at the configured duration.
+                    self.stop_event.wait(max(0, start + self.duration - time.monotonic()))
+                    break
+                if self.stop_event.wait(max(0, start + offset - time.monotonic())):
+                    break
+                self.max_scheduler_lag = max(
+                    self.max_scheduler_lag, time.monotonic() - (start + offset)
+                )
+                stamp = start_wall + timedelta(seconds=offset)
+                self.generated += 1
+                try:
+                    # JPEG bytes are immutable: no copy, video read or extra encode.
+                    self.frame_queue.put_nowait((camera_id, 0, self.payload, stamp))
+                except Full:
+                    self.queue_dropped += 1
+                    processing_log(f"[WARNING] {camera_id} frame queue is full; frame skipped.")
+                next_cycle = cycle + 1
+                next_offset = index * interval / n + next_cycle * interval
+                heapq.heappush(schedule, (next_offset, index, next_cycle, interval, camera_id))
+        except Exception as error:
+            self.test_error = error
+            processing_log(f"[ERROR] Benchmark generator failed: {error}")
+        finally:
+            self.finished.set()
+
+    def print_test_summary(self, result):
+        generated = self.generated
+        completed = result["completed"]
+        on_time = result["on_time"]
+        failed = result["failed"]
+        accounting_gap = generated - self.queue_dropped - completed - failed
+        processing_log("=" * 75)
+        processing_log("                   CONTROLLED LOAD TEST SUMMARY")
+        processing_log("=" * 75)
+        processing_log(f"Virtual cameras: {len(self.cameras)}")
+        processing_log(f"Planned duration: {self.duration:.1f} seconds")
+        processing_log(f"Expected frames: {self.expected}")
+        processing_log(f"Generated frames: {generated}")
+        processing_log(f"Completed frames: {completed}")
+        processing_log(f"On-time frames: {on_time} (deadline: {result['deadline']} s)")
+        processing_log(f"Queue drops: {self.queue_dropped}")
+        processing_log(f"Failed requests: {failed}")
+        processing_log(f"Unaccounted frames: {accounting_gap}")
+        processing_log(f"Max scheduler lag: {self.max_scheduler_lag:.3f} s")
+        if generated:
+            processing_log(f"On-time delivery: {100*on_time/generated:.2f}% of generated")
+        if completed:
+            processing_log(f"End-to-end latency mean: {result['mean_latency']:.3f} s")
+            processing_log(f"End-to-end latency p95: {result['p95_latency']:.3f} s")
+            processing_log(f"End-to-end latency max: {result['max_latency']:.3f} s")
+        if generated == self.expected and self.expected > 0 and self.test_error is None:
+            processing_log(f"Offered load: {generated/self.duration*60:.2f} frames/min")
+            processing_log(f"On-time goodput: {on_time/self.duration*60:.2f} frames/min")
+        else:
+            processing_log("[WARNING] Partial test: do not compare as a complete load stage.")
+        processing_log("=" * 75)

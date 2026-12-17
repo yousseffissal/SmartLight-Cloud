@@ -4,6 +4,7 @@ from datetime import datetime
 import csv
 import os
 import threading
+import math
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 
 from client import SLSClient
@@ -57,6 +58,11 @@ class FrameProcessor:
         self.worker_clients = []
         self.worker_lock = threading.Lock()
         self.csv_lock = threading.Lock()
+        self.load_test = os.getenv("SLS_LOAD_TEST", "false").lower() == "true"
+        self.deadline = float(os.getenv("CAPTURE_INTERVAL", "5")) if self.load_test else 0
+        self.test_lock = threading.Lock()
+        self.test_latencies = []
+        self.test_failures = 0
 
         try:
 
@@ -200,6 +206,9 @@ class FrameProcessor:
                 client.connect()
         except (OSError, ValueError) as error:
             client.close_image()
+            if self.load_test:
+                with self.test_lock:
+                    self.test_failures += 1
             processing_log(
                 f"[ERROR] frame processing failed: {camera_id} | {error}"
             )
@@ -259,10 +268,19 @@ class FrameProcessor:
             # Invalidate only the affected image connection. The next frame
             # on this worker will reconnect without stopping the monitor.
             active_client.close_image()
+            if self.load_test:
+                with self.test_lock:
+                    self.test_failures += 1
             processing_log(
                 f"[ERROR] frame processing failed: {camera_id} | {error}"
             )
             return None
+
+        if self.load_test:
+            now = datetime.now(capture_datetime.tzinfo)
+            latency = (now - capture_datetime).total_seconds()
+            with self.test_lock:
+                self.test_latencies.append(max(0.0, latency))
 
         # Save numerical results only.
         with self.csv_lock:
@@ -308,6 +326,20 @@ class FrameProcessor:
             result["people_count"],
             result["processing_time_seconds"]
         )
+
+    def benchmark_results(self):
+        with self.test_lock:
+            latencies = sorted(self.test_latencies)
+            count = len(latencies)
+            return {
+                "deadline": self.deadline,
+                "completed": count,
+                "on_time": sum(value <= self.deadline for value in latencies),
+                "failed": self.test_failures,
+                "mean_latency": sum(latencies) / count if count else 0.0,
+                "max_latency": latencies[-1] if count else 0.0,
+                "p95_latency": latencies[math.ceil(.95 * count)-1] if count else 0.0,
+            }
 
     # ======================================
     # CLOSE PROCESSOR

@@ -1,4 +1,5 @@
 import sys
+import os
 
 from pathlib import Path
 
@@ -10,7 +11,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 
-from scripts.camera_manager import CameraManager
+from scripts.camera_manager import CameraManager, SimulatedCameraManager
 from scripts.client import SLSClient
 from scripts.config.camera_registry import CAMERAS
 from scripts.process_frames import FrameProcessor
@@ -38,7 +39,21 @@ def main():
     processing_log("---")
 
     try:
-        camera_manager = CameraManager(cameras=CAMERAS)
+        load_test = os.getenv("SLS_LOAD_TEST", "false").lower() == "true"
+        if load_test:
+            camera_manager = SimulatedCameraManager(
+                cameras=CAMERAS,
+                image_path=os.getenv("SLS_TEST_IMAGE", str(PROJECT_DIR / "material" / "image.png")),
+                duration=float(os.getenv("SLS_TEST_DURATION", "300")),
+                width=int(os.getenv("SLS_TEST_WIDTH", "1280")),
+                height=int(os.getenv("SLS_TEST_HEIGHT", "720"))
+            )
+            if any((PROJECT_DIR / "results" / name).is_file()
+                   and (PROJECT_DIR / "results" / name).stat().st_size
+                   for name in ("people_count.csv", "resource_usage.csv")):
+                raise RuntimeError("Archive previous results before starting the benchmark.")
+        else:
+            camera_manager = CameraManager(cameras=CAMERAS)
         client = SLSClient()
         failure_context = "Azure Image Processing Server connection"
         client.connect()
@@ -71,6 +86,10 @@ def main():
 
         failure_context = "frame processing"
         while True:
+            if load_test and camera_manager.finished.is_set() and camera_manager.frame_queue.empty():
+                if camera_manager.test_error is not None:
+                    raise RuntimeError("Benchmark generator failed") from camera_manager.test_error
+                break
             frame_data = camera_manager.get_frame(timeout=0.5)
             if frame_data is None:
                 continue
@@ -94,6 +113,8 @@ def main():
         finally:
             if processor is not None:
                 processor.close()
+                if isinstance(camera_manager, SimulatedCameraManager):
+                    camera_manager.print_test_summary(processor.benchmark_results())
             elif client is not None:
                 client.close()
 
