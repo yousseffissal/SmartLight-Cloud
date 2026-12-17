@@ -5,6 +5,8 @@ import json
 import time
 import threading
 import sys
+import os
+from urllib.parse import urlsplit
 
 from pathlib import Path
 
@@ -12,9 +14,7 @@ PROJECT_DIR = Path(__file__).resolve().parents[1]
 if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
-import cv2
-import numpy as np
-from ultralytics import YOLO
+import requests
 
 from config.network_config import (
     SERVER_BIND_HOST,
@@ -32,7 +32,8 @@ from monitor_resources import ResourceMonitor
 MAX_HEADER_SIZE = 64 * 1024
 MAX_IMAGE_SIZE = 10 * 1024 * 1024
 
-MODEL_PATH = Path(__file__).resolve().parent / "yolov8n.pt"
+VISION_API_VERSION = "2024-02-01"
+VISION_MIN_CONFIDENCE = 0.5
 
 stop_event = threading.Event()
 server_output_lock = threading.RLock()
@@ -114,42 +115,81 @@ def send_response(connection, response):
 # IMAGE PROCESSING
 # ==========================================
 
-def process_image(image_bytes, model):
+class VisionRequestError(RuntimeError):
+    """A single image could not be processed by Azure Vision."""
 
-    image_array = np.frombuffer(
-        image_bytes,
-        dtype=np.uint8
-    )
 
-    frame = cv2.imdecode(
-        image_array,
-        cv2.IMREAD_COLOR
-    )
+def get_vision_config():
 
-    if frame is None:
-        raise ValueError("Could not decode received image.")
+    endpoint = os.getenv("AZURE_VISION_ENDPOINT", "").strip().rstrip("/")
+    key = os.getenv("AZURE_VISION_KEY", "").strip()
+
+    if not endpoint or not key:
+        raise ValueError(
+            "Set AZURE_VISION_ENDPOINT and AZURE_VISION_KEY in the VM .env."
+        )
+
+    parsed = urlsplit(endpoint)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
+        raise ValueError("AZURE_VISION_ENDPOINT must be the HTTPS resource endpoint.")
+
+    return endpoint + "/computervision/imageanalysis:analyze", key
+
+
+def process_image(image_bytes, session, vision_url, vision_key):
 
     start_time = time.perf_counter()
 
-    results = model.predict(
-        source=frame,
-        conf=0.5,
-        classes=[0],
-        verbose=False
-    )
+    try:
+        response = session.post(
+            vision_url,
+            params={
+                "api-version": VISION_API_VERSION,
+                "features": "tags,people",
+            },
+            headers={
+                "Ocp-Apim-Subscription-Key": vision_key,
+                "Content-Type": "application/octet-stream",
+            },
+            data=image_bytes,
+            timeout=(5, 30),
+            allow_redirects=False,
+        )
+    except requests.RequestException:
+        raise VisionRequestError("Azure Vision connection or timeout error.") from None
 
     processing_time = time.perf_counter() - start_time
 
-    people_count = len(results[0].boxes)
+    if response.status_code != 200:
+        message = f"Azure Vision HTTP {response.status_code}"
+        if response.status_code == 429:
+            message += " (service quota exceeded)"
+        raise VisionRequestError(message)
 
-    return people_count, processing_time, frame.shape
+    try:
+        data = response.json()
+        people = data["peopleResult"]["values"]
+        tags = data["tagsResult"]["values"]
+        if not isinstance(people, list) or not isinstance(tags, list):
+            raise ValueError("Invalid results")
+        people_count = sum(
+            1 for person in people
+            if float(person["confidence"]) >= VISION_MIN_CONFIDENCE
+        )
+        resolution = (int(data["metadata"]["height"]), int(data["metadata"]["width"]))
+        if min(resolution) <= 0:
+            raise ValueError("Invalid image size")
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise VisionRequestError("Invalid Azure Vision response.") from None
+
+    return people_count, processing_time, resolution, tags
 
 
 # ==========================================
 # IMAGE CLIENT HANDLING
 # ==========================================
 
-def handle_client(connection, address, model, model_lock):
+def handle_client(connection, address, vision_url, vision_key):
 
     client_address = f"{address[0]}:{address[1]}"
 
@@ -157,6 +197,8 @@ def handle_client(connection, address, model, model_lock):
         f"\n[CLIENT CONNECTED] {client_address}",
         flush=True
     )
+
+    session = requests.Session()
 
     try:
 
@@ -192,19 +234,30 @@ def handle_client(connection, address, model, model_lock):
                 image_size
             )
 
-            # Process image with YOLO.
-            with model_lock:
-
-                people_count, processing_time, resolution = process_image(
-                    image_bytes,
-                    model
+            # Send the original JPEG to Azure Vision.
+            # HTTP sessions are independent; no local model lock is needed.
+            try:
+                people_count, processing_time, resolution, tags = process_image(
+                    image_bytes, session, vision_url, vision_key
                 )
+            except VisionRequestError as error:
+                server_print(
+                    f"[IMAGE PROCESSING ERROR] {camera_id} | {error}",
+                    flush=True
+                )
+                send_response(connection, {
+                    "camera_id": camera_id,
+                    "image_name": image_name,
+                    "error": str(error),
+                })
+                continue
 
             # Prepare response.
             response = {
                 "camera_id": camera_id,
                 "image_name": image_name,
                 "people_count": people_count,
+                "tags": tags,
                 "processing_time_seconds": round(
                     processing_time,
                     6
@@ -225,7 +278,7 @@ def handle_client(connection, address, model, model_lock):
                     f"{resolution[1]}x{resolution[0]}"
                 )
                 print(f"  People Detected : {people_count}")
-                print(f"  YOLO Time       : {processing_time:.3f} seconds")
+                print(f"  Vision Time     : {processing_time:.3f} seconds")
                 print(f"  Client Address  : {client_address}")
                 print(
                     "  Result Status   : SENT TO CLIENT",
@@ -261,6 +314,8 @@ def handle_client(connection, address, model, model_lock):
         )
 
     finally:
+
+        session.close()
 
         try:
             connection.shutdown(socket.SHUT_RDWR)
@@ -389,16 +444,14 @@ def main():
     try:
 
         # ==================================
-        # LOAD YOLO
+        # CONFIGURE AZURE VISION
         # ==================================
 
-        server_print("[STARTUP] Loading YOLO model...")
+        server_print("[STARTUP] Configuring Azure AI Vision...")
 
-        model = YOLO(str(MODEL_PATH))
+        vision_url, vision_key = get_vision_config()
 
-        server_print("[READY] YOLO model loaded successfully.")
-
-        model_lock = threading.Lock()
+        server_print("[READY] Azure AI Vision endpoint configured.")
 
         # ==================================
         # START IMAGE SERVER
@@ -452,8 +505,8 @@ def main():
                 args=(
                     connection,
                     address,
-                    model,
-                    model_lock
+                    vision_url,
+                    vision_key
                 ),
                 daemon=True,
                 name="SLS-Image-Client"
@@ -465,7 +518,7 @@ def main():
 
         server_print("\n[SHUTDOWN] Server stopped by user.")
 
-    except OSError as error:
+    except (OSError, ValueError) as error:
 
         if not stop_event.is_set():
             server_print(f"\n[SERVER ERROR] {error}")

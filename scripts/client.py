@@ -364,6 +364,9 @@ class SLSClient:
         if response.get("image_name") != image_name:
             raise ValueError("Response image name does not match.")
 
+        if response.get("error"):
+            raise ValueError(str(response["error"]))
+
         people_count = response.get("people_count")
         processing_time = response.get("processing_time_seconds")
 
@@ -491,7 +494,7 @@ def main():
         print(f"  Camera       : {result['camera_id']}")
         print(f"  People       : {result['people_count']}")
         print(
-            f"  YOLO Time    : "
+            f"  Vision Time    : "
             f"{result['processing_time_seconds']:.3f}s"
         )
         print(

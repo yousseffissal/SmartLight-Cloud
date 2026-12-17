@@ -388,14 +388,14 @@ def analyze_camera(camera_id, group, rows):
     )
 
     # ----------------------------------------------
-    # YOLO PROCESSING TIME
+    # AZURE VISION PROCESSING TIME
     # ----------------------------------------------
 
     add_row(
         rows,
         "CAMERA",
         camera_id,
-        "Average YOLO processing time",
+        "Average Azure Vision processing time",
         processing_stats["average"],
         "seconds"
     )
@@ -404,7 +404,7 @@ def analyze_camera(camera_id, group, rows):
         rows,
         "CAMERA",
         camera_id,
-        "Maximum YOLO processing time",
+        "Maximum Azure Vision processing time",
         processing_stats["maximum"],
         "seconds"
     )
@@ -413,7 +413,7 @@ def analyze_camera(camera_id, group, rows):
         rows,
         "CAMERA",
         camera_id,
-        "Minimum YOLO processing time",
+        "Minimum Azure Vision processing time",
         processing_stats["minimum"],
         "seconds"
     )
@@ -590,7 +590,7 @@ def analyze_overall_processing(df, rows):
         rows,
         "OVERALL_PROCESSING",
         "ALL",
-        "Average YOLO processing time",
+        "Average Azure Vision processing time",
         processing_stats["average"],
         "seconds"
     )
@@ -599,7 +599,7 @@ def analyze_overall_processing(df, rows):
         rows,
         "OVERALL_PROCESSING",
         "ALL",
-        "Maximum YOLO processing time",
+        "Maximum Azure Vision processing time",
         processing_stats["maximum"],
         "seconds"
     )
@@ -608,7 +608,7 @@ def analyze_overall_processing(df, rows):
         rows,
         "OVERALL_PROCESSING",
         "ALL",
-        "Minimum YOLO processing time",
+        "Minimum Azure Vision processing time",
         processing_stats["minimum"],
         "seconds"
     )

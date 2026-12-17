@@ -244,7 +244,7 @@ class FrameProcessor:
             f"{capture_datetime.strftime('%Y-%m-%d_%H-%M-%S-%f')}"
         )
 
-        # Send frame to Azure and receive YOLO results.
+        # Send frame to Azure and receive Azure Vision results.
         active_client = self.client if client is None else client
         try:
             result = active_client.process_frame(
@@ -300,7 +300,7 @@ class FrameProcessor:
             f"[RESULT] Camera: {camera_id} | "
             f"DateTime: {display_datetime} | "
             f"People: {result['people_count']} | "
-            f"YOLO: {result['processing_time_seconds']:.3f}s | "
+            f"Vision: {result['processing_time_seconds']:.3f}s | "
             f"Round Trip: {result['round_trip_time_seconds']:.3f}s"
         )
 
