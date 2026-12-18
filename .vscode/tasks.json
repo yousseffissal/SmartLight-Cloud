@@ -48,6 +48,32 @@
             }
         },
         {
+            "label": "Comparer Yolo & Vision",
+            "type": "process",
+            "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+            "args": [
+                "-u",
+                "${workspaceFolder}\\material\\ComparaisonVision-Yolo.py"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}",
+                "env": {
+                    "OPENCV_LOG_LEVEL": "SILENT"
+                }
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "dedicated"
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        },
+        {
             "label": "Analyze Resources",
             "type": "process",
             "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
