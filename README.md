@@ -9,14 +9,25 @@
 ![Azure AI Vision](https://img.shields.io/badge/Azure_AI_Vision-7546B4?style=flat-square)
 ![Version](https://img.shields.io/badge/Version-v.1.0.5-302D84?style=flat-square)
 
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Visit_Website-008A99?style=flat-square&logo=vercel&logoColor=white)](https://smart-lighting-system-seven.vercel.app/)
+
 SmartLight-Cloud is an academic project exploring **intelligent public lighting through computer vision and cloud computing**. The system captures images from video sources, detects and counts people, and collects performance metrics to support lighting decisions based on pedestrian activity.
 
 The project progressively evolves from local image processing to a distributed multi-camera architecture on Microsoft Azure, and finally to an external cloud-based AI detection service.
 
 > The people count is intended as an input to adaptive lighting. This repository focuses on detection, communication, monitoring and architecture evaluation rather than direct control of physical streetlights.
 
+## 🌐 Live Demo
+
+**[Explore the Smart Lighting System Dashboard](https://smart-lighting-system-seven.vercel.app/)**
+
+An interactive web application built to present experimental results, performance charts, comparative analyses, illustrative data, and key conclusions from the different stages of the project.
+
+The dashboard also includes a practical simulation of an adaptive smart lighting system.
+
 ## Table of contents
 
+- [Live Demo](#-live-demo)
 - [Project objectives](#project-objectives)
 - [Project evolution](#project-evolution)
 - [Git versions and branches](#git-versions-and-branches)
