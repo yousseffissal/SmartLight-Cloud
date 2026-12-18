@@ -22,8 +22,13 @@ The project progressively evolves from local image processing to a distributed m
 **[Explore the Smart Lighting System Dashboard](https://smart-lighting-system-seven.vercel.app/)**
 
 An interactive web application built to present experimental results, performance charts, comparative analyses, illustrative data, and key conclusions from the different stages of the project.
-
 The dashboard also includes a practical simulation of an adaptive smart lighting system.
+
+<p align="center">
+  <a href="https://smart-lighting-system-seven.vercel.app/">
+    <img src="material/Website.png" alt="Smart Lighting System Dashboard" width="95%">
+  </a>
+</p>
 
 ## Table of contents
 
