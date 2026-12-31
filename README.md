@@ -1,21 +1,78 @@
+<div align="center">
+
 # SmartLight-Cloud
 
-**Smart Lighting System (SLS) — Cloud Computing & Artificial Intelligence**
+### Smart Lighting System
+**Cloud Computing · Computer Vision · Artificial Intelligence**
 
-![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)
-![OpenCV](https://img.shields.io/badge/OpenCV-5C3EE8?style=flat-square&logo=opencv&logoColor=white)
-![YOLOv8](https://img.shields.io/badge/YOLOv8-00A696?style=flat-square)
-![Microsoft Azure](https://img.shields.io/badge/Microsoft_Azure-0078D4?style=flat-square)
-![Azure AI Vision](https://img.shields.io/badge/Azure_AI_Vision-7546B4?style=flat-square)
-![Version](https://img.shields.io/badge/Version-v.1.0.5-302D84?style=flat-square)
+<p>
+  <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/OpenCV-5C3EE8?style=for-the-badge&logo=opencv&logoColor=white" alt="OpenCV">
+  <img src="https://img.shields.io/badge/YOLOv8-008A99?style=for-the-badge" alt="YOLOv8">
+  <br>
+  <img src="https://img.shields.io/badge/Microsoft_Azure-0078D4?style=for-the-badge" alt="Microsoft Azure">
+  <img src="https://img.shields.io/badge/Azure_AI_Vision-7546B4?style=for-the-badge" alt="Azure AI Vision">
+</p>
 
-[![Live Demo](https://img.shields.io/badge/Live_Demo-Visit_Website-008A99?style=flat-square&logo=vercel&logoColor=white)](https://smart-lighting-system-seven.vercel.app/)
+[![Version](https://img.shields.io/badge/Version-v.1.0.5-302D84?style=flat-square)](https://github.com/yousseffissal/SmartLight-Cloud/tree/v.1.0.5)
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Explore_Dashboard-008A99?style=flat-square&logo=vercel&logoColor=white)](https://smart-lighting-system-seven.vercel.app/)
 
-SmartLight-Cloud is an academic project exploring **intelligent public lighting through computer vision and cloud computing**. The system captures images from video sources, detects and counts people, and collects performance metrics to support lighting decisions based on pedestrian activity.
+**Hassan First University**  
+Faculty of Sciences and Techniques of Settat  
+Academic Project in Cloud Computing & Artificial Intelligence
 
-The project progressively evolves from local image processing to a distributed multi-camera architecture on Microsoft Azure, and finally to an external cloud-based AI detection service.
+Supervised by **M. Abdellah Ezzati**
 
-> The people count is intended as an input to adaptive lighting. This repository focuses on detection, communication, monitoring and architecture evaluation rather than direct control of physical streetlights.
+---
+
+[Live Demo](#-live-demo) ·
+[Objectives](#project-objectives) ·
+[Architecture](#system-architecture) ·
+[Getting Started](#getting-started) ·
+[Performance](#performance-experiments) ·
+[Team](#project-team)
+
+</div>
+
+---
+
+## Project Overview
+
+**SmartLight-Cloud** is an academic project exploring intelligent public
+lighting through computer vision and cloud computing.
+
+The system captures images from multiple video sources, detects and counts
+people, and collects performance metrics to support adaptive lighting
+decisions based on pedestrian activity.
+
+<table width="100%">
+  <tr>
+    <td width="33%" align="center">
+      <h3>Computer Vision</h3>
+      Person detection and counting using YOLOv8 and Azure AI Vision.
+    </td>
+    <td width="33%" align="center">
+      <h3>Cloud Computing</h3>
+      Distributed multi-camera processing on Microsoft Azure.
+    </td>
+    <td width="33%" align="center">
+      <h3>Performance Analysis</h3>
+      Resource monitoring, scalability, latency and throughput evaluation.
+    </td>
+  </tr>
+</table>
+
+The project progressively evolves from local image processing to a
+distributed multi-camera architecture hosted on Microsoft Azure, and
+finally to a managed cloud-based AI detection service.
+
+> [!NOTE]
+> The people count is intended as an input to adaptive lighting.
+> This repository focuses on detection, communication, monitoring,
+> and architecture evaluation rather than direct control of
+> physical streetlights.
+
+---
 
 ## 🌐 Live Demo
 
