@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # SmartLight-Cloud
 
 **Smart Lighting System (SLS) — Cloud Computing & Artificial Intelligence**
@@ -10,6 +11,70 @@
 ![Version](https://img.shields.io/badge/Version-v.1.0.5-302D84?style=flat-square)
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Visit_Website-008A99?style=flat-square&logo=vercel&logoColor=white)](https://smart-lighting-system-seven.vercel.app/)
+=======
+<div align="center">
+
+<img src="docs/assets/readme/banner.png" alt="SmartLight-Cloud — Smart Lighting System" width="100%">
+
+<table width="100%">
+  <tr>
+    <td width="20%" align="center" valign="middle">
+      <img src="docs/assets/readme/universite-hassan-1.png" alt="Hassan First University" width="112">
+    </td>
+    <td width="60%" align="center" valign="middle">
+      <h2>Smart Lighting System</h2>
+      <strong>Hassan First University</strong><br>
+      <strong>Faculty of Sciences and Techniques of Settat</strong><br><br>
+      Academic project — Cloud Computing &amp; Artificial Intelligence<br><br>
+      <strong>Supervised by M. Abdellah Ezzati</strong>
+    </td>
+    <td width="20%" align="center" valign="middle">
+      <img src="docs/assets/readme/fst-settat.png" alt="Faculty of Sciences and Techniques of Settat" width="112">
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/OpenCV-5C3EE8?style=for-the-badge&logo=opencv&logoColor=white" alt="OpenCV">
+  <img src="https://img.shields.io/badge/YOLOv8-008A99?style=for-the-badge" alt="YOLOv8">
+  <br>
+  <img src="https://img.shields.io/badge/Microsoft_Azure-0078D4?style=for-the-badge" alt="Microsoft Azure">
+  <img src="https://img.shields.io/badge/Azure_AI_Vision-7546B4?style=for-the-badge" alt="Azure AI Vision">
+  <a href="https://github.com/yousseffissal/SmartLight-Cloud/tree/v.1.0.5"><img src="https://img.shields.io/badge/Version-v.1.0.5-302D84?style=for-the-badge" alt="Version v.1.0.5"></a>
+</p>
+
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Visit_Website-008A99?style=for-the-badge&logo=vercel&logoColor=white)](https://smart-lighting-system-seven.vercel.app/)
+
+[Overview](#1-project-overview) · [Team](#2-project-team) · [Live Demo](#3-live-demo) · [Architecture](#5-system-architecture-and-technologies) · [Installation](#7-getting-started) · [Experiments](#10-performance-experiments)
+
+</div>
+
+---
+
+<details>
+<summary><strong>Table of contents</strong></summary>
+
+- [1. Project overview](#1-project-overview)
+- [2. Project team](#2-project-team)
+- [3. Live Demo](#3-live-demo)
+- [4. Project evolution](#4-project-evolution)
+- [5. System architecture and technologies](#5-system-architecture-and-technologies)
+- [6. Git versions and branches](#6-git-versions-and-branches)
+- [7. Getting started](#7-getting-started)
+- [8. Run previous versions](#8-run-previous-versions)
+- [9. Monitoring and results](#9-monitoring-and-results)
+- [10. Performance experiments](#10-performance-experiments)
+- [11. YOLOv8 vs. Azure AI Vision](#11-yolov8-vs-azure-ai-vision)
+- [12. Project structure](#12-project-structure)
+- [13. Limitations and future work](#13-limitations-and-future-work)
+
+</details>
+
+---
+
+## 1. Project overview
+>>>>>>> a27f9ab (Added a more organized readme file to the project)
 
 SmartLight-Cloud is an academic project exploring **intelligent public lighting through computer vision and cloud computing**. The system captures images from video sources, detects and counts people, and collects performance metrics to support lighting decisions based on pedestrian activity.
 
@@ -17,6 +82,7 @@ The project progressively evolves from local image processing to a distributed m
 
 > The people count is intended as an input to adaptive lighting. This repository focuses on detection, communication, monitoring and architecture evaluation rather than direct control of physical streetlights.
 
+<<<<<<< HEAD
 ## 🌐 Live Demo
 
 **[Explore the Smart Lighting System Dashboard](https://smart-lighting-system-seven.vercel.app/)**
@@ -47,6 +113,9 @@ The dashboard also includes a practical simulation of an adaptive smart lighting
 - [Project team](#project-team)
 
 ## Project objectives
+=======
+### Project objectives
+>>>>>>> a27f9ab (Added a more organized readme file to the project)
 
 Traditional lighting systems often operate at a fixed intensity, regardless of pedestrian activity. SLS investigates how computer vision can provide occupancy information for more adaptive lighting.
 
@@ -59,7 +128,36 @@ Traditional lighting systems often operate at a fixed intensity, regardless of p
 - Compare local YOLO inference with Azure AI Vision.
 - Provide reusable experimental results for future lighting applications.
 
+<<<<<<< HEAD
 ## Project evolution
+=======
+## 2. Project team
+
+**Faculty of Sciences and Techniques of Settat — Hassan First University**
+
+Academic project in Cloud Computing and Artificial Intelligence.
+
+| Role | Name |
+| --- | --- |
+| Student | Youssef Fissal |
+| Student | Oussama Ait Mendil |
+| Supervisor | M. Abdellah Ezzati |
+
+## 3. Live Demo
+
+**[Explore the Smart Lighting System Dashboard](https://smart-lighting-system-seven.vercel.app/)**
+
+An interactive web application built to present experimental results, performance charts, comparative analyses, illustrative data, and key conclusions from the different stages of the project.
+The dashboard also includes a practical simulation of an adaptive smart lighting system.
+
+<p align="center">
+  <a href="https://smart-lighting-system-seven.vercel.app/">
+    <img src="material/Website.png" alt="Smart Lighting System Dashboard" width="95%">
+  </a>
+</p>
+
+## 4. Project evolution
+>>>>>>> a27f9ab (Added a more organized readme file to the project)
 
 ### Part 1 — Local image processing
 
@@ -95,7 +193,102 @@ The service returns a JSON response containing person detections and descriptive
 
 This unloads inference work from the virtual machine and introduces a managed AI service, while also introducing network latency, service quotas and potential API costs.
 
+<<<<<<< HEAD
 ## Git versions and branches
+=======
+## 5. System architecture and technologies
+
+### Latest architecture — Azure AI Vision
+
+<p align="center">
+  <img src="docs/assets/readme/architecture.png" alt="Distributed system architecture: local cameras, frame queue, worker pool, Azure VM, monitoring and Azure AI Vision" width="100%">
+</p>
+
+<details>
+<summary>View the detailed Mermaid architecture</summary>
+
+```mermaid
+flowchart LR
+    subgraph Client["Local client"]
+        C1["Camera 1"]
+        C2["Camera 2"]
+        CN["Camera N"]
+        Q["Bounded frame queue"]
+        W["Communication worker pool"]
+        M["Monitoring client"]
+        C1 --> Q
+        C2 --> Q
+        CN --> Q
+        Q --> W
+    end
+    subgraph VM["Azure virtual machine"]
+        S["Image server"]
+        A["Azure Vision API client"]
+        R["Person count and tags"]
+        MON["Resource monitor"]
+        S --> A
+        R --> S
+    end
+    V["Azure AI Vision"]
+    W -->|"TCP 5001 - JPEG + metadata"| S
+    A -->|"HTTPS 443 - JPEG"| V
+    V -->|"JSON detections + tags"| R
+    S -.->|"TCP 5001 - results"| W
+    M <-->|"TCP 5002"| MON
+    W --> CSV["CSV results"]
+    M --> CSV
+    classDef camera fill:#E3F5F3,stroke:#008A99,color:#134C54
+    classDef cloud fill:#DDEEFF,stroke:#1672BA,color:#163C63
+    classDef worker fill:#FFF0D9,stroke:#D98A15,color:#67430D
+    classDef vision fill:#F0E8FB,stroke:#7546B4,color:#39236A
+    class C1,C2,CN,Q camera
+    class S,A,R,MON cloud
+    class W worker
+    class V vision
+```
+
+</details>
+
+The optimised YOLO version uses the same client-side worker pool but performs model inference directly on the VM rather than calling Azure AI Vision.### Technology stack
+
+<table width="100%">
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Computer vision</h3>
+      <p><img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python"> <img src="https://img.shields.io/badge/OpenCV-5C3EE8?style=for-the-badge&logo=opencv&logoColor=white" alt="OpenCV"></p>
+      <p>Frame acquisition, image encoding, preprocessing and numerical results.</p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>AI detection</h3>
+      <p><img src="https://img.shields.io/badge/YOLOv8-008A99?style=for-the-badge" alt="YOLOv8"> <img src="https://img.shields.io/badge/Azure_AI_Vision-7546B4?style=for-the-badge" alt="Azure AI Vision"></p>
+      <p>Local model inference or managed person detection through a cloud API.</p>
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>Cloud & networking</h3>
+      <p><img src="https://img.shields.io/badge/Microsoft_Azure-0078D4?style=for-the-badge" alt="Microsoft Azure"> <img src="https://img.shields.io/badge/Ubuntu-E95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Ubuntu"></p>
+      <p>Virtual machine, TCP image and monitoring channels, HTTPS Vision API.</p>
+    </td>
+    <td valign="top">
+      <h3>Monitoring & analytics</h3>
+      <p><img src="https://img.shields.io/badge/Pandas-150458?style=for-the-badge&logo=pandas&logoColor=white" alt="pandas"> <img src="https://img.shields.io/badge/NumPy-013243?style=for-the-badge&logo=numpy&logoColor=white" alt="NumPy"></p>
+      <p>CSV metrics, psutil resource monitoring, matplotlib visualisation and experiment analysis.</p>
+    </td>
+  </tr>
+</table>
+
+| Technical concept | Application in SLS |
+| :--- | :--- |
+| Client–server architecture | Separates acquisition from cloud processing. |
+| Concurrent workers | Transmit frames from multiple cameras. |
+| Bounded queue | Limits pending work and exposes overload. |
+| Automatic reconnection | Isolates source failures and records availability. |
+| Instrumentation | Measures processing and end-to-end latency, system resources and throughput. |
+| Cloud AI service | Offloads inference through an HTTPS API. |
+
+## 6. Git versions and branches
+>>>>>>> a27f9ab (Added a more organized readme file to the project)
 
 The repository contains **six version tags** and **five branches**, including `main`. Tags preserve project milestones, while branches contain development and experiment-specific implementations.
 
@@ -162,6 +355,7 @@ git switch -c experiment-from-v1.0.0 v.1.0.0
 
 > Commit or stash local modifications before switching. Reinstall the dependencies and check the corresponding `.env.example` after changing versions, because configuration and scripts evolve between milestones.
 
+<<<<<<< HEAD
 ## System architecture
 
 ### Latest architecture — Azure AI Vision
@@ -209,6 +403,9 @@ flowchart LR
 The optimised YOLO version uses the same client-side worker pool but performs model inference directly on the VM rather than calling Azure AI Vision.
 
 ## Getting started
+=======
+## 7. Getting started
+>>>>>>> a27f9ab (Added a more organized readme file to the project)
 
 ### 1. Prerequisites
 
@@ -327,7 +524,11 @@ The client loads camera configurations, checks the video sources, establishes co
 
 The VS Code tasks defined in `.vscode/tasks.json` can also be used to launch the server, client, resource analysis and YOLO/Vision comparison.
 
+<<<<<<< HEAD
 ## Run previous versions
+=======
+## 8. Run previous versions
+>>>>>>> a27f9ab (Added a more organized readme file to the project)
 
 ### Local processing — `v.1.0.0`
 
@@ -401,7 +602,11 @@ python main.py
 
 This test simulates 65 virtual cameras using a repeated sample image from `material/image.png` over 300 seconds. It avoids external camera connections and internet transport between the client and the server.
 
+<<<<<<< HEAD
 ## Monitoring and results
+=======
+## 9. Monitoring and results
+>>>>>>> a27f9ab (Added a more organized readme file to the project)
 
 SLS records numerical results in CSV files rather than relying only on terminal messages. The local and cloud versions collect metrics appropriate to their architectures.
 
@@ -421,7 +626,11 @@ python scripts/analyze_resources.py
 
 The analysis script produces a performance summary. Depending on the selected version, the results may also be visualised using plots or a graphical analysis interface. Archive CSV files from each run under a separate report directory before starting another experiment.
 
+<<<<<<< HEAD
 ## Performance experiments
+=======
+## 10. Performance experiments
+>>>>>>> a27f9ab (Added a more organized readme file to the project)
 
 ### Live multi-camera test — YOLO architecture
 
@@ -448,11 +657,22 @@ The controlled load test uses a five-second capture interval and runs for five m
 | Mean end-to-end latency | 2.217 s | 9.688 s |
 | 95th-percentile latency | 3.987 s | 11.943 s |
 
+<<<<<<< HEAD
+=======
+<p align="center">
+  <img src="docs/assets/readme/benchmark.png" alt="65 cameras: 100% on-time, 2.217 s mean latency; 70 cameras: 14.10% on-time, 9.688 s mean latency." width="100%">
+</p>
+
+>>>>>>> a27f9ab (Added a more organized readme file to the project)
 The experiment also achieved 100% on-time delivery with 65 cameras and eight workers. In that run, average system CPU usage was approximately 50.19% and average system RAM usage was approximately 9.09%.
 
 **Conclusion:** 65 virtual cameras represented the highest tested workload that met the five-second deadline without frame loss. The system began to saturate at 70 cameras even though the VM had unused resources. This demonstrates a limit of the tested architecture and workload, not a universal hardware capacity limit.
 
+<<<<<<< HEAD
 ## YOLOv8 vs. Azure AI Vision
+=======
+## 11. YOLOv8 vs. Azure AI Vision
+>>>>>>> a27f9ab (Added a more organized readme file to the project)
 
 | Aspect | YOLOv8 on Azure VM | Azure AI Vision |
 | --- | --- | --- |
@@ -480,7 +700,11 @@ python material/ComparaisonVision-Yolo.py
 
 The script requires valid Vision credentials and the YOLOv8n model file at `scripts/yolov8n.pt`. Use a separate local test environment if comparing both engines, and keep credentials private.
 
+<<<<<<< HEAD
 ## Project structure
+=======
+## 12. Project structure
+>>>>>>> a27f9ab (Added a more organized readme file to the project)
 
 Main files in the Azure AI Vision version:
 
@@ -516,7 +740,11 @@ SmartLight-Cloud/
 
 Scripts and outputs differ across historical versions. Use the appropriate tag or branch to reproduce a specific part of the project.
 
+<<<<<<< HEAD
 ## Limitations and future work
+=======
+## 13. Limitations and future work
+>>>>>>> a27f9ab (Added a more organized readme file to the project)
 
 - Validate detection accuracy against manually annotated images.
 - Test additional camera streams, network conditions and capture intervals.
@@ -526,6 +754,7 @@ Scripts and outputs differ across historical versions. Use the appropriate tag o
 - Introduce secure authentication, encrypted transport and production-grade operational monitoring.
 - Use authorised video sources and minimise storage of personal image data.
 
+<<<<<<< HEAD
 ## Project team
 
 **Faculty of Sciences and Techniques of Settat — Hassan First University**
@@ -541,3 +770,14 @@ Academic project in Cloud Computing and Artificial Intelligence.
 ---
 
 **Smart Lighting System — From local computer vision to distributed cloud intelligence.**
+=======
+---
+
+<div align="center">
+
+**Smart Lighting System — From local computer vision to distributed cloud intelligence.**
+
+[GitHub repository](https://github.com/yousseffissal/SmartLight-Cloud) · [Interactive dashboard](https://smart-lighting-system-seven.vercel.app/)
+
+</div>
+>>>>>>> a27f9ab (Added a more organized readme file to the project)
